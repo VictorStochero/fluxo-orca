@@ -33,10 +33,12 @@ multitenant=0
 site="$(basename "$raiz" | tr '[:upper:]' '[:lower:]')"
 banco="$(nome_banco "$site" $multitenant)"
 
+flock_app() { flock --help 2>/dev/null | grep -qw worktree; }
+
 detecta_sites() {
     if [ -f "$raiz/.ddev/config.yaml" ]; then WT_SITES=ddev
     elif [ $stack = laravel ] && [ -x "$raiz/vendor/bin/sail" -o -f "$raiz/docker-compose.yml" -o -f "$raiz/compose.yaml" ] && grep -qs sail "$raiz/docker-compose.yml" "$raiz/compose.yaml"; then WT_SITES=sail
-    elif [ "${1:-}" != sem_flock ] && [ $stack = laravel ] && flock worktree --help >/dev/null 2>&1; then WT_SITES=flock
+    elif [ "${1:-}" != sem_flock ] && [ $stack = laravel ] && flock_app; then WT_SITES=flock
     elif [ $stack = laravel ] && { command -v herd >/dev/null 2>&1 || command -v herd.bat >/dev/null 2>&1; }; then WT_SITES=herd
     elif [ $stack = laravel ] && command -v lerd >/dev/null 2>&1; then WT_SITES=lerd
     elif case "$raiz" in */laragon/www/*|*/Laragon/www/*) true ;; *) false ;; esac; then WT_SITES=laragon
@@ -45,7 +47,7 @@ detecta_sites() {
 }
 [ -n "${WT_SITES:-}" ] || detecta_sites
 
-if [ "$WT_SITES" = flock ] && ! flock worktree --help >/dev/null 2>&1; then
+if [ "$WT_SITES" = flock ] && ! flock_app; then
     detecta_sites sem_flock
     echo "WT_SITES=flock, mas o Flock não está instalado: seguindo com $WT_SITES." >&2
 fi

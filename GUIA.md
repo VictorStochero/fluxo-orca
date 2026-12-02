@@ -25,7 +25,7 @@ Sem repetir as fases. Todo PR de versão na `main` traz a seção **Ação manua
 
 ### Ação manual ao atualizar para 3.3.0
 
-Em projetos servidos pelo Flock que fixavam outro ambiente, trocar opcionalmente para `WT_SITES=flock` no `.orca/worktree.conf` do principal. Sem `WT_SITES`, Laravel detecta o Flock por `flock worktree --help` (DDEV e Sail mantêm prioridade); configurações explícitas dos outros ambientes continuam valendo. O Flock monta e serve, e o Orca mantém banco próprio, testes, build e migração. Conferir o cliente MariaDB no PATH para schema dumps; detalhes em `skills/ambiente-local/ferramentas/flock.md`. O archive continua limpando os bancos pelo registro, sem chamar `flock worktree remove`, pois a remoção git pertence ao Orca.
+Em projetos servidos pelo Flock que fixavam outro ambiente, trocar opcionalmente para `WT_SITES=flock` no `.orca/worktree.conf` do principal. Sem `WT_SITES`, Laravel detecta o Flock quando `flock --help` lista o subcomando `worktree` (DDEV e Sail mantêm prioridade); configurações explícitas dos outros ambientes continuam valendo. O Flock monta e serve, e o Orca mantém banco próprio, testes, build e migração. Conferir o cliente MariaDB no PATH para schema dumps; detalhes em `skills/ambiente-local/ferramentas/flock.md`. O archive continua limpando os bancos pelo registro, sem chamar `flock worktree remove`, pois a remoção git pertence ao Orca.
 
 ## Fase 1 — Diagnóstico (só leitura)
 Rodar e anotar:

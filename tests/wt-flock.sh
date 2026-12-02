@@ -43,7 +43,11 @@ printf '.env\n.env.testing\n.orca/\n' >> "$P/.git/info/exclude"
 flock_stub() {
     printf '%s\n' '#!/bin/bash' \
         'echo "flock $*" >> "$CHAMADAS"' \
-        '[ "$FLOCK_TIPO" = util ] && exit 1' \
+        'if [ "$FLOCK_TIPO" = util ]; then' \
+        '    [ "$*" = "--help" ] && { echo "Usage: flock [options] file command"; exit 0; }' \
+        '    : > "$1"; exit 1' \
+        'fi' \
+        '[ "$*" = "--help" ] && { echo "Commands: worktree"; exit 0; }' \
         '[ "$*" = "worktree --help" ] && exit 0' \
         '[ "$1 $2" = "worktree setup" ] || exit 99' \
         '[ "$FLOCK_RC" = 0 ] && printf "APP_URL=http://ramo.projeto.test\n" > "$3/.env"' \
@@ -96,6 +100,14 @@ executa util
 confere 'util-linux: mantém Herd' "$temporario/saida" '| herd |'
 confere 'util-linux: instala normalmente' "$CHAMADAS" 'composer install'
 ausente 'util-linux: não chama setup Flock' "$CHAMADAS" 'flock worktree setup'
+[ ! -e "$W/worktree" ] && ok 'util-linux: detecção não cria arquivo worktree' || ruim 'util-linux: detecção criou arquivo worktree'
+
+printf 'WT_SITES=flock\n' > "$P/.orca/worktree.conf"
+executa util_explicito
+[ "$st" = 0 ] && ok 'util-linux explícito: setup sai 0' || ruim 'util-linux explícito: setup falhou'
+confere 'util-linux explícito: detecta Herd' "$temporario/saida" '| herd |'
+[ ! -e "$W/worktree" ] && ok 'util-linux explícito: checagem não cria arquivo worktree' || ruim 'util-linux explícito: checagem criou arquivo worktree'
+: > "$P/.orca/worktree.conf"
 
 rm "$temporario/bin/flock"
 executa ausente

@@ -1,7 +1,7 @@
 # Flock (Windows)
 
 - O Flock serve sites locais e monta worktrees git automaticamente: copia `vendor/`, `node_modules/` e `.env`, roda os installs e os hooks do `flock.yml`. O MCP `flock` permite inspecionar sites e serviços.
-- Confirmar o CLI com `flock worktree --help`: o `flock(1)` do util-linux não é este aplicativo.
+- Confirmar que `flock --help` lista o subcomando `worktree`: o `flock(1)` do util-linux não o lista. Não usar `flock worktree --help` como detecção: o util-linux pode criar um arquivo `worktree` antes de falhar.
 - `flock worktree list` mostra URL e estado. `flock worktree setup <pasta>` inicia a montagem ou espera a que já está rodando: exit 0 = pronto, 3 = fora de um site Flock, demais códigos = falha. Para refazer: `flock worktree setup --again <pasta>`; o log fica no aplicativo.
 - O `wt-setup.sh` detecta Flock em Laravel antes do Herd (DDEV e Sail mantêm prioridade), salvo `WT_SITES` explícito no `.orca/worktree.conf`. Com `WT_SITES=flock`, aguarda a montagem, usa o `APP_URL` gravado pelo Flock e pula installs, inclusive `WT_INSTALAR`. Mantém banco próprio, `.env.testing`, prefixos Redis/cache, build com `WT_BUILD=1`, migração, seed e `WT_POS_SETUP`. Exit 3 ou configuração explícita sem o Flock instalado refaz a detecção automática sem Flock (Herd, Lerd, Laragon ou o ambiente que seria escolhido antes), com aviso; falha de montagem continua interrompendo o setup.
 - `flock.yml` configura hooks e a política de bancos; `flock worktree db --help` detalha os comandos de banco. No fluxo Orca, o banco e sua limpeza pertencem aos scripts `wt-*`; evitar política `copy`/`fresh` e hooks que migrem ou semeiem o banco compartilhado durante a montagem. O padrão `shared` é substituído pelo banco próprio após a montagem.
