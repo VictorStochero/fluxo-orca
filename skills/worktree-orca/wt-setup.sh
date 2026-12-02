@@ -33,7 +33,8 @@ multitenant=0
 site="$(basename "$raiz" | tr '[:upper:]' '[:lower:]')"
 banco="$(nome_banco "$site" $multitenant)"
 
-flock_app() { flock --help 2>/dev/null | grep -qw worktree; }
+# grep sem -q: com pipefail, sair cedo daria SIGPIPE no flock e falso negativo.
+flock_app() { flock --help 2>/dev/null | grep -w worktree >/dev/null; }
 
 detecta_sites() {
     if [ -f "$raiz/.ddev/config.yaml" ]; then WT_SITES=ddev
