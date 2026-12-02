@@ -102,11 +102,20 @@ executa ausente
 confere 'sem Flock: mantém Herd' "$temporario/saida" '| herd |'
 confere 'sem Flock: mantém npm ci' "$CHAMADAS" 'npm ci --no-fund --no-audit'
 
+printf 'WT_SITES=flock\n' > "$P/.orca/worktree.conf"
+executa explicito_sem_flock
+[ "$st" = 0 ] && ok 'Flock explícito ausente: setup sai 0' || ruim 'Flock explícito ausente: setup falhou'
+confere 'Flock explícito ausente: detecta Herd' "$temporario/saida" '| herd |'
+confere 'Flock explícito ausente: avisa o ambiente escolhido' "$temporario/saida" 'WT_SITES=flock, mas o Flock não está instalado: seguindo com herd'
+confere 'Flock explícito ausente: serve pelo Herd' "$CHAMADAS" 'herd secure explicito_sem_flock'
+: > "$P/.orca/worktree.conf"
+
 export FLOCK_TIPO=app FLOCK_RC=3
 flock_stub
 executa externo
 [ "$st" = 0 ] && ok 'exit 3: setup sai 0' || ruim 'exit 3: setup falhou'
-confere 'exit 3: segue nativo' "$temporario/saida" '| nativo |'
+confere 'exit 3: mantém Herd' "$temporario/saida" '| herd |'
+confere 'exit 3: serve pelo Herd' "$CHAMADAS" 'herd secure externo'
 confere 'exit 3: instala normalmente' "$CHAMADAS" 'composer install'
 
 export FLOCK_RC=1

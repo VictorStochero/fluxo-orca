@@ -33,26 +33,29 @@ multitenant=0
 site="$(basename "$raiz" | tr '[:upper:]' '[:lower:]')"
 banco="$(nome_banco "$site" $multitenant)"
 
-if [ -z "${WT_SITES:-}" ]; then
+detecta_sites() {
     if [ -f "$raiz/.ddev/config.yaml" ]; then WT_SITES=ddev
     elif [ $stack = laravel ] && [ -x "$raiz/vendor/bin/sail" -o -f "$raiz/docker-compose.yml" -o -f "$raiz/compose.yaml" ] && grep -qs sail "$raiz/docker-compose.yml" "$raiz/compose.yaml"; then WT_SITES=sail
-    elif [ $stack = laravel ] && flock worktree --help >/dev/null 2>&1; then WT_SITES=flock
+    elif [ "${1:-}" != sem_flock ] && [ $stack = laravel ] && flock worktree --help >/dev/null 2>&1; then WT_SITES=flock
     elif [ $stack = laravel ] && { command -v herd >/dev/null 2>&1 || command -v herd.bat >/dev/null 2>&1; }; then WT_SITES=herd
     elif [ $stack = laravel ] && command -v lerd >/dev/null 2>&1; then WT_SITES=lerd
     elif case "$raiz" in */laragon/www/*|*/Laragon/www/*) true ;; *) false ;; esac; then WT_SITES=laragon
     else WT_SITES=nativo
     fi
-fi
-[ "$WT_SITES" = sail ] && { echo "Sail: portas e COMPOSE_PROJECT_NAME por worktree — use /worktree (plugin laravel-worktree)." >&2; exit 1; }
+}
+[ -n "${WT_SITES:-}" ] || detecta_sites
 
-porta_http=$(( WT_PORTA_BASE + 1 + $(printf '%s' "$site" | cksum | cut -d' ' -f1) % 900 ))
+if [ "$WT_SITES" = flock ] && ! flock worktree --help >/dev/null 2>&1; then
+    detecta_sites sem_flock
+    echo "WT_SITES=flock, mas o Flock não está instalado: seguindo com $WT_SITES." >&2
+fi
 if [ "$WT_SITES" = flock ]; then
     # Inicia ou espera a montagem do Flock para não disputar os installs nos mesmos arquivos.
     echo '== flock worktree setup =='
     rc=0; flock worktree setup "$raiz" || rc=$?
     if [ "$rc" = 3 ]; then
-        echo "O Flock não serve este repositório: seguindo sem ele." >&2
-        WT_SITES=nativo
+        detecta_sites sem_flock
+        echo "O Flock não serve este repositório: seguindo com $WT_SITES." >&2
     elif [ "$rc" != 0 ]; then
         echo "Montagem do Flock falhou: flock worktree setup --again \"$raiz\" (log no app do Flock)." >&2
         exit 1
@@ -61,6 +64,8 @@ if [ "$WT_SITES" = flock ]; then
         [ -n "$url" ] || { echo "O Flock não gravou o APP_URL no .env." >&2; exit 1; }
     fi
 fi
+[ "$WT_SITES" = sail ] && { echo "Sail: portas e COMPOSE_PROJECT_NAME por worktree — use /worktree (plugin laravel-worktree)." >&2; exit 1; }
+porta_http=$(( WT_PORTA_BASE + 1 + $(printf '%s' "$site" | cksum | cut -d' ' -f1) % 900 ))
 case "$WT_SITES" in
     flock) ;;
     ddev) url="https://$site.ddev.site" ;;
