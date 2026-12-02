@@ -14,7 +14,7 @@ confere() { if grep -qF -- "$3" "$2"; then ok "$1"; else ruim "$1"; fi; }
 ausente() { if grep -qF -- "$3" "$2"; then ruim "$1"; else ok "$1"; fi; }
 
 # PATH fechado: nenhum Flock, PHP, banco ou gerenciador da máquina pode escapar dos stubs.
-for cmd in bash git dirname basename tr grep sed awk cp mkdir cksum cut head tail date tee rm rmdir touch cat mktemp mv ls; do
+for cmd in bash git dirname basename tr grep sed awk cp chmod mkdir cksum cut head tail date tee rm rmdir touch cat mktemp mv ls; do
     caminho=$(command -v "$cmd")
     printf '#!/bin/bash\nexec "%s" "$@"\n' "$caminho" > "$temporario/bin/$cmd"
     chmod +x "$temporario/bin/$cmd"
@@ -48,11 +48,10 @@ flock_stub() {
         '    : > "$1"; exit 1' \
         'fi' \
         '[ "$*" = "--help" ] && { echo "Commands: worktree"; exit 0; }' \
-        '[ "$*" = "worktree --help" ] && exit 0' \
         '[ "$1 $2" = "worktree setup" ] || exit 99' \
         '[ "$FLOCK_RC" = 0 ] && printf "APP_URL=http://ramo.projeto.test\n" > "$3/.env"' \
         'exit "$FLOCK_RC"' > "$temporario/bin/flock"
-    /usr/bin/chmod +x "$temporario/bin/flock"
+    chmod +x "$temporario/bin/flock"
 }
 executa() {
     W="$HOME/$1"
@@ -88,10 +87,24 @@ ausente 'archive Flock: não remove pelo Flock' "$CHAMADAS" 'flock worktree remo
 rm "$P/.ddev/config.yaml"
 rmdir "$P/.ddev"
 
+printf 'WT_SITES=flock\nWT_INSTALAR="composer install"\n' > "$P/.orca/worktree.conf"
+executa instalar_flock
+[ "$st" = 0 ] && ok 'Flock com WT_INSTALAR: setup sai 0' || ruim 'Flock com WT_INSTALAR: setup falhou'
+ausente 'Flock com WT_INSTALAR: sem composer install' "$CHAMADAS" 'composer install'
+confere 'Flock com WT_INSTALAR: build mantido' "$CHAMADAS" 'npm run build'
+
 printf 'WT_SITES=herd\n' > "$P/.orca/worktree.conf"
 executa explicito
 confere 'ambiente explícito: mantém Herd mesmo com Flock' "$temporario/saida" '| herd |'
 ausente 'ambiente explícito: não monta no Flock' "$CHAMADAS" 'flock worktree setup'
+mkdir -p "$P/.ddev"
+touch "$P/.ddev/config.yaml"
+printf 'explicito\n' > "$P/.git/wt-bancos/explicito"
+ORCA_WORKTREE_PATH="$W" bash "$raiz/skills/worktree-orca/wt-archive.sh" "$P" > "$temporario/archive" 2>&1
+[ "$?" = 0 ] && ok 'archive DDEV sem sites=flock: sai 0' || ruim 'archive DDEV sem sites=flock: falhou'
+confere 'archive DDEV sem sites=flock: remove pelo DDEV' "$CHAMADAS" 'ddev delete --omit-snapshot --yes explicito'
+rm "$P/.ddev/config.yaml"
+rmdir "$P/.ddev"
 : > "$P/.orca/worktree.conf"
 
 export FLOCK_TIPO=util
