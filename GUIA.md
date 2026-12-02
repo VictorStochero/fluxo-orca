@@ -7,7 +7,7 @@
 > 4. **Nunca rode `ssh`, `scp`, `rsync`, `sftp` ou `forge` contra servidor** durante a instalação.
 > 5. Ao fim de cada fase, uma linha de status; no fim, a verificação da fase 7 item por item, com o que ficou pendente e por quê.
 
-**O fluxo (3.2.1):** a sessão principal do Claude Code coordena; o trabalho pesado vai para **workers do Orca**, um worktree por tarefa, com banco e `.env` próprios; o gate de merge é a auditoria Opus quando o repositório versiona `.auditoria-pre-subida` (verificador só com achado), ou o revisor Opus obrigatório nos demais, sem duplicar os gates; testes, vagas de worker e cota vêm do plugin **agent-pool** do Orca (CLI `agent-pool`, instalado antes: fase 4b, passo 5); regras pessoais impostas por **hooks**, não pela memória do modelo. Vale para Laravel, Python e JS/TS.
+**O fluxo (3.3.0):** a sessão principal do Claude Code coordena; o trabalho pesado vai para **workers do Orca**, um worktree por tarefa, com banco e `.env` próprios; o gate de merge é a auditoria Opus quando o repositório versiona `.auditoria-pre-subida` (verificador só com achado), ou o revisor Opus obrigatório nos demais, sem duplicar os gates; testes, vagas de worker e cota vêm do plugin **agent-pool** do Orca (CLI `agent-pool`, instalado antes: fase 4b, passo 5); regras pessoais impostas por **hooks**, não pela memória do modelo. Vale para Laravel, Python e JS/TS.
 
 Fila de testes (o CLI vai sempre pelo lançador `~/.agents/bin/agent-pool`, que não está no PATH; abaixo, `agent-pool` abrevia esse caminho): `agent-pool test -- <comando>` (exit 75 = fila ocupada, rodar de novo). Modo (`fila.modo`: `banco`, padrão, `global` ou `projeto`), vagas, teto e processos se configuram com `agent-pool config set`; as mensagens de espera identificam a fila e seus donos (`agent-pool status`).
 
@@ -22,6 +22,10 @@ Sem repetir as fases. Todo PR de versão na `main` traz a seção **Ação manua
 3. `~/.claude/CLAUDE.md`: nenhum hook o atualiza; mesclar o `extras/CLAUDE.global.md` da versão nova como na Fase 4, mostrando o diff.
 4. Agentes externos: `bash ~/.cache/instala-agente.sh <agente> --aplicar` para cada um (regras, skills e trava; idempotente). Com `[aviso] cópia antiga sem marcador`, remover a cópia e rodar de novo. Abrir o agente uma vez (Codex: aprovar em `/hooks` se pedir).
 5. Conferir: `agent-pool doctor` sem pendência e `agent-pool status` mostrando as contas. Atualizando para a 3.0.0 pela primeira vez, instalar o plugin agent-pool no Orca **antes** (README, "Ação manual ao atualizar para 3.0.0").
+
+### Ação manual ao atualizar para 3.3.0
+
+Em projetos servidos pelo Flock que fixavam outro ambiente, trocar opcionalmente para `WT_SITES=flock` no `.orca/worktree.conf` do principal. Sem `WT_SITES`, Laravel detecta o Flock quando `flock --help` lista o subcomando `worktree` (DDEV e Sail mantêm prioridade); configurações explícitas dos outros ambientes continuam valendo. O Flock monta e serve, e o Orca mantém banco próprio, testes, build e migração. Conferir o cliente MariaDB no PATH para schema dumps; detalhes em `skills/ambiente-local/ferramentas/flock.md`. O archive continua limpando os bancos pelo registro, sem chamar `flock worktree remove`, pois a remoção git pertence ao Orca.
 
 ## Fase 1 — Diagnóstico (só leitura)
 Rodar e anotar:

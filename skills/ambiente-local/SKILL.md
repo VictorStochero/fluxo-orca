@@ -1,6 +1,6 @@
 ---
 name: ambiente-local
-description: Use ao rodar comandos de projeto, montar/consertar worktree, mexer em banco local, servir site, instalar runtime ou validar tela no navegador — lê o perfil da máquina em ~/.claude/ambiente.md e a referência da ferramenta local (Herd, Laragon, FlyEnv, Lerd, DDEV/Sail/compose com Docker ou Podman, Linux nativo, macOS).
+description: Use ao rodar comandos de projeto, montar/consertar worktree, mexer em banco local, servir site, instalar runtime ou validar tela no navegador — lê o perfil da máquina em ~/.claude/ambiente.md e a referência da ferramenta local (Flock, Herd, Laragon, FlyEnv, Lerd, DDEV/Sail/compose com Docker ou Podman, Linux nativo, macOS).
 ---
 
 # Ambiente local
@@ -12,6 +12,7 @@ Depois, a referência da ferramenta em uso (nesta pasta):
 | Ferramenta | Arquivo |
 |---|---|
 | Laravel Herd (Windows/macOS) | `ferramentas/herd.md` |
+| Flock (Windows, sites e montagem de worktrees) | `ferramentas/flock.md` |
 | Laragon (Windows) | `ferramentas/laragon.md` |
 | FlyEnv (Windows/macOS/Linux) | `ferramentas/flyenv.md` |
 | Lerd (Linux/macOS, Podman) | `ferramentas/lerd.md` |
@@ -44,7 +45,7 @@ Combinações são comuns (ex.: Herd serve o PHP e Laragon o MySQL): o perfil se
 - Sistema: Windows 11 | Ubuntu 24.04 | Fedora 41 | macOS 15
 - Shell dos hooks: Git Bash | bash | zsh
 - Pacotes: winget | apt | dnf | brew
-- Sites servidos por: Herd | Laragon | FlyEnv | Lerd | DDEV | Sail | compose | nativo
+- Sites servidos por: Flock | Herd | Laragon | FlyEnv | Lerd | DDEV | Sail | compose | nativo
 - Bancos: servidor de desenvolvimento MariaDB 11.8 em 127.0.0.1:3306 (Herd), root sem senha; servidor de teste MariaDB 11.8 em 127.0.0.1:3307 (Herd, só da fila de testes, descartável) | Postgres 16 em 5432 (FlyEnv) | por projeto no container
 - Contêiner: Docker | Podman (rootless) | nenhum
 - Runtimes: PHP 8.4 (Herd) | Python 3.12 (uv) | Node 22 (fnm)
