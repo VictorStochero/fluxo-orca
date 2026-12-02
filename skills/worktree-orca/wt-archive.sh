@@ -35,13 +35,14 @@ if [ -d "$raiz" ]; then
 fi
 
 site="$(printf '%s' "$pasta" | tr '[:upper:]' '[:lower:]')"
-if [ -f "$principal_bruto/.ddev/config.yaml" ]; then
+registro="$(registro_bancos "$comum" "$pasta")"
+if [ -f "$principal_bruto/.ddev/config.yaml" ] && ! grep -qxF 'sites=flock' "$registro" 2>/dev/null; then
     ddev delete --omit-snapshot --yes "$site" || true
     registra "ddev: projeto $site removido"
     exit 0
 fi
 
-registro="$(registro_bancos "$comum" "$pasta")"
+# Flock também remove o worktree git; aqui só limpamos bancos, pois o Orca remove a pasta após o hook.
 # Sem registro (worktree criado fora do wt-setup.sh): não se adivinha nome de banco para apagar.
 [ -f "$registro" ] || { registra "archive: $pasta sem registro em wt-bancos/ — nenhum banco removido (limpar à mão se houver)."; exit 0; }
 banco="$(head -1 "$registro" | tr -d '\r')"

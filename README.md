@@ -37,7 +37,7 @@ Máquina já instalada: mande para o Claude Code (ou para o agente que coordena)
 
 | Tipo | Itens |
 |---|---|
-| Fluxo | `delegacao`, `board-github`, `limites-cota`, `fila-testes`, `worktree-orca`, `ambiente-local` (Herd, Laragon, FlyEnv, Lerd, DDEV/Sail/compose com Docker ou Podman, nativo), `forge` (Laravel Forge: CLI com várias contas, API nova, armadilhas de servidor; inventário privado em `~/.claude/forge.md`) |
+| Fluxo | `delegacao`, `board-github`, `limites-cota`, `fila-testes`, `worktree-orca`, `ambiente-local` (Flock, Herd, Laragon, FlyEnv, Lerd, DDEV/Sail/compose com Docker ou Podman, nativo), `forge` (Laravel Forge: CLI com várias contas, API nova, armadilhas de servidor; inventário privado em `~/.claude/forge.md`) |
 | Stacks | `stack-laravel`, `stack-python`, `stack-js` |
 | Metodologia | `brainstorming`, `writing-plans`, `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `receiving-code-review` |
 | Agentes | `escritor` (Sonnet; lacuna do mapa vai para o `Explore`), `revisor` e `verificador` (Opus, só leitura) |

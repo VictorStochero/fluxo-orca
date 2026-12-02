@@ -23,6 +23,10 @@ Sem repetir as fases. Todo PR de versão na `main` traz a seção **Ação manua
 4. Agentes externos: `bash ~/.cache/instala-agente.sh <agente> --aplicar` para cada um (regras, skills e trava; idempotente). Com `[aviso] cópia antiga sem marcador`, remover a cópia e rodar de novo. Abrir o agente uma vez (Codex: aprovar em `/hooks` se pedir).
 5. Conferir: `agent-pool doctor` sem pendência e `agent-pool status` mostrando as contas. Atualizando para a 3.0.0 pela primeira vez, instalar o plugin agent-pool no Orca **antes** (README, "Ação manual ao atualizar para 3.0.0").
 
+### Ação manual ao atualizar para 3.3.0
+
+Em projetos servidos pelo Flock que fixavam outro ambiente, trocar opcionalmente para `WT_SITES=flock` no `.orca/worktree.conf` do principal. Sem `WT_SITES`, Laravel detecta o Flock por `flock worktree --help` (DDEV e Sail mantêm prioridade); configurações explícitas dos outros ambientes continuam valendo. O Flock monta e serve, e o Orca mantém banco próprio, testes, build e migração. Conferir o cliente MariaDB no PATH para schema dumps; detalhes em `skills/ambiente-local/ferramentas/flock.md`. O archive continua limpando os bancos pelo registro, sem chamar `flock worktree remove`, pois a remoção git pertence ao Orca.
+
 ## Fase 1 — Diagnóstico (só leitura)
 Rodar e anotar:
 - **Sistema**: Windows (versão; WSL?), Linux (distro: `/etc/os-release`), macOS (`sw_vers`). Arquitetura.

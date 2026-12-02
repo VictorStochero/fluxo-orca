@@ -2,7 +2,7 @@
 # Setup genérico de worktree para o Orca (Orca > repo > setup script: bash ~/.cache/wt-setup.sh).
 # Roda com o worktree novo como diretório corrente; o principal sai do git (dono do .git comum).
 # Stacks: Laravel, Python, JS (detectadas); o resto vem do <principal>/.orca/worktree.conf (bash, tudo opcional):
-#   WT_SITES=herd|laragon|lerd|flyenv|nativo|ddev   (auto se vazio; serve o site e define a URL)
+#   WT_SITES=flock|herd|laragon|lerd|flyenv|nativo|ddev   (auto se vazio; serve o site e define a URL)
 #   WT_BASE=origin/<branch>   WT_COPIAR=".mcp.json .claude/settings.local.json"   WT_BUILD=0
 #   WT_INSTALAR="<cmd>"  WT_MIGRAR="<cmd>"  WT_SEED="<cmd>"  WT_SEEDER=<Classe Laravel>  WT_SEM_SEED=1
 #   WT_PORTA_BASE=8000   WT_POS_SETUP() { ...; }
@@ -36,6 +36,7 @@ banco="$(nome_banco "$site" $multitenant)"
 if [ -z "${WT_SITES:-}" ]; then
     if [ -f "$raiz/.ddev/config.yaml" ]; then WT_SITES=ddev
     elif [ $stack = laravel ] && [ -x "$raiz/vendor/bin/sail" -o -f "$raiz/docker-compose.yml" -o -f "$raiz/compose.yaml" ] && grep -qs sail "$raiz/docker-compose.yml" "$raiz/compose.yaml"; then WT_SITES=sail
+    elif [ $stack = laravel ] && flock worktree --help >/dev/null 2>&1; then WT_SITES=flock
     elif [ $stack = laravel ] && { command -v herd >/dev/null 2>&1 || command -v herd.bat >/dev/null 2>&1; }; then WT_SITES=herd
     elif [ $stack = laravel ] && command -v lerd >/dev/null 2>&1; then WT_SITES=lerd
     elif case "$raiz" in */laragon/www/*|*/Laragon/www/*) true ;; *) false ;; esac; then WT_SITES=laragon
@@ -45,7 +46,23 @@ fi
 [ "$WT_SITES" = sail ] && { echo "Sail: portas e COMPOSE_PROJECT_NAME por worktree — use /worktree (plugin laravel-worktree)." >&2; exit 1; }
 
 porta_http=$(( WT_PORTA_BASE + 1 + $(printf '%s' "$site" | cksum | cut -d' ' -f1) % 900 ))
+if [ "$WT_SITES" = flock ]; then
+    # Inicia ou espera a montagem do Flock para não disputar os installs nos mesmos arquivos.
+    echo '== flock worktree setup =='
+    rc=0; flock worktree setup "$raiz" || rc=$?
+    if [ "$rc" = 3 ]; then
+        echo "O Flock não serve este repositório: seguindo sem ele." >&2
+        WT_SITES=nativo
+    elif [ "$rc" != 0 ]; then
+        echo "Montagem do Flock falhou: flock worktree setup --again \"$raiz\" (log no app do Flock)." >&2
+        exit 1
+    else
+        url="$(env_de "$raiz/.env" APP_URL)"
+        [ -n "$url" ] || { echo "O Flock não gravou o APP_URL no .env." >&2; exit 1; }
+    fi
+fi
 case "$WT_SITES" in
+    flock) ;;
     ddev) url="https://$site.ddev.site" ;;
     # *.localhost resolve para a máquina sem DNS: subdomínio de tenant funciona no navegador.
     nativo) url="http://$site.localhost:$porta_http" ;;
@@ -153,6 +170,7 @@ else
             {
                 printf '%s\n' "$banco"
                 if [ -n "$T_MOTOR" ]; then printf 'teste=%s|%s|%s|%s\n' "$T_MOTOR" "$T_H" "$T_P" "$T_U"; fi
+                if [ "$WT_SITES" = flock ]; then printf 'sites=flock\n'; fi
             } > "$(registro_bancos "$comum" "$(basename "$raiz")")"
             criar_banco "$banco"
             if [ ${#testes[@]} -gt 0 ]; then
@@ -169,6 +187,7 @@ else
     fi
     echo "== site ($WT_SITES) =="
     case "$WT_SITES" in
+        flock) echo "Flock serve em $url." ;;
         herd) { command -v herd >/dev/null 2>&1 && herd secure "$site"; } || herd.bat secure "$site" || true ;;
         lerd) lerd link || true ;;
         laragon) echo "Laragon: com 'Auto virtual hosts' ligado, $site.test sai no próximo reload (menu > Apache/Nginx > Reload)." ;;
@@ -178,7 +197,9 @@ else
 fi
 
 echo '== dependências =='
-if [ -n "${WT_INSTALAR:-}" ]; then
+if [ "$WT_SITES" = flock ]; then
+    echo 'Dependências montadas pelo Flock.'
+elif [ -n "${WT_INSTALAR:-}" ]; then
     run bash -c "$WT_INSTALAR"
 else
     case $stack in
@@ -198,11 +219,19 @@ else
             fi ;;
     esac
 fi
-if [ -f "$raiz/package.json" ] && [ -z "${WT_INSTALAR:-}" ]; then
-    if [ -f pnpm-lock.yaml ]; then pm=pnpm; run pnpm install --frozen-lockfile
-    elif [ -f yarn.lock ]; then pm=yarn; run yarn install --frozen-lockfile
-    elif [ -f bun.lock ] || [ -f bun.lockb ]; then pm=bun; run bun install --frozen-lockfile
-    else pm=npm; run npm ci --no-fund --no-audit
+if [ -f "$raiz/package.json" ] && { [ -z "${WT_INSTALAR:-}" ] || [ "$WT_SITES" = flock ]; }; then
+    if [ -f pnpm-lock.yaml ]; then pm=pnpm
+    elif [ -f yarn.lock ]; then pm=yarn
+    elif [ -f bun.lock ] || [ -f bun.lockb ]; then pm=bun
+    else pm=npm
+    fi
+    if [ "$WT_SITES" != flock ]; then
+        case "$pm" in
+            pnpm) run pnpm install --frozen-lockfile ;;
+            yarn) run yarn install --frozen-lockfile ;;
+            bun) run bun install --frozen-lockfile ;;
+            npm) run npm ci --no-fund --no-audit ;;
+        esac
     fi
     [ $stack = laravel ] && [ "$WT_BUILD" = 1 ] && grep -q '"build"' package.json && run $pm run build
 fi
