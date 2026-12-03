@@ -12,7 +12,7 @@ Depois, a referência da ferramenta em uso (nesta pasta):
 | Ferramenta | Arquivo |
 |---|---|
 | Laravel Herd (Windows/macOS) | `ferramentas/herd.md` |
-| Flock (Windows, sites e montagem de worktrees) | `ferramentas/flock.md` |
+| Flock (Windows e Linux, sites e montagem de worktrees) | `ferramentas/flock.md` |
 | Laragon (Windows) | `ferramentas/laragon.md` |
 | FlyEnv (Windows/macOS/Linux) | `ferramentas/flyenv.md` |
 | Lerd (Linux/macOS, Podman) | `ferramentas/lerd.md` |
