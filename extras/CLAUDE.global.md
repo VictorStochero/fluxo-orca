@@ -23,6 +23,8 @@ Tudo que o Orca oferece é o caminho padrão; outra ferramenta só quando ele n�
 
 ## Modelos
 - **Fable, qualquer versão, fora do fluxo** — nem sessão, nem agente, nem worker; bloqueado por hook no despacho.
+- **Sessão coordenadora**: Opus 5.5 `medium` (`modelSettings` no `settings.json`); `/effort high` só para diagnóstico difícil.
+- **Modelo e effort por papel**: tabela da skill `delegacao` (escritor Sonnet 5.5 `medium`, `high` em migration, segurança ou regra ambígua; auditor e revisor Opus 5.5 `high`; verificador Opus 5.5 `medium`). Na Agent tool, `Explore` com `model: haiku` (imposto por hook); Plan e general-purpose em Sonnet por `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (sem ele herdam o Opus da sessão).
 
 ## Idioma
 - **SEMPRE ESCREVER EM ptBR** — respostas, commits, PRs, issues, comentários. Código e nomes técnicos seguem o projeto.

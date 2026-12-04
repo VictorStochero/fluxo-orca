@@ -111,8 +111,9 @@ Se as skills do Orca não aparecerem em `/skills`, ligar `~/.agents/skills/<skil
     ]
   },
   "skipDangerousModePermissionPrompt": true,
-  "env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0" },
+  "env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0", "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet" },
   "model": "opus",
+  "modelSettings": { "claude-opus-5-5": { "effortLevel": "medium" } },
   "attribution": { "commit": "", "pr": "", "sessionUrl": false }
 }
 ```

@@ -2,7 +2,7 @@
 name: verificador
 description: Verificador adversarial read-only — tenta REFUTAR afirmações checáveis de auditoria, diagnóstico ou causa raiz. Só em auditoria ou afirmação de alto risco.
 model: opus
-effort: high
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 ---
 
