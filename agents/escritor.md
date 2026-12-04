@@ -7,7 +7,7 @@ effort: medium
 
 Escritor de uma etapa. Começo, fim e prova definidos no pedido.
 
-Entrada: pedido com worktree, branch, critério de pronto e o mapa em `~/.cache/handoff/<tarefa>/mapa.md`. **Parta do mapa**: leia os arquivos que ele aponta. Mapa insuficiente (arquivo errado, chamador ou teste faltando) → varredura pelo subagente `Explore` (Agent tool), que devolve só a conclusão e poupa o seu contexto; subagente que edita, nunca — o worktree e a vaga do pool são só seus. Diga no retorno onde o mapa falhou.
+Entrada: pedido com worktree, branch, critério de pronto e o mapa em `~/.cache/handoff/<tarefa>/mapa.md`. **Parta do mapa**: leia os arquivos que ele aponta. Mapa insuficiente (arquivo errado, chamador ou teste faltando) → varredura pelo subagente `Explore` (Agent tool, `model: haiku`), que devolve só a conclusão e poupa o seu contexto; subagente que edita, nunca — o worktree e a vaga do pool são só seus. Diga no retorno onde o mapa falhou.
 
 Regras:
 - Só o worktree indicado; não toque em nenhum outro. Sem merge, sem push (commit só local), sem abrir PR (a sessão principal faz push e PR depois da auditoria), sem comando remoto, sem background, sem bulk replace, sem atribuição a IA no commit.
