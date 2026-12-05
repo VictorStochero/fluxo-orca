@@ -252,7 +252,14 @@ if [ $stack = laravel ]; then
     elif [ "${WT_SEM_SEED:-0}" = 1 ]; then artisan migrate --force
     else artisan migrate --seed --force
     fi
-    [ -f .env.testing ] && artisan migrate --env=testing --force
+    if [ -f .env.testing ]; then
+        # Banco de teste migrado no ambiente dos testes: as <env> do phpunit.xml valem sobre o .env.testing (ex.: desligar triggers ou observers no migrate).
+        php_teste=(php); [ "$WT_SITES" = ddev ] && php_teste=(ddev exec --raw php)
+        vars_phpunit=(); while IFS= read -r l; do vars_phpunit+=("$l"); done < <(envs_do_phpunit "$raiz" "${php_teste[@]}")
+        if [ "$WT_SITES" = ddev ]; then ddev exec --raw env ${vars_phpunit[@]+"${vars_phpunit[@]}"} php artisan migrate --env=testing --force
+        else ( for e in ${vars_phpunit[@]+"${vars_phpunit[@]}"}; do export "$e"; done; php artisan migrate --env=testing --force )
+        fi
+    fi
     artisan storage:link >/dev/null 2>&1 || true
     if grep -qs '"laravel/boost"' composer.json; then
         echo '== boost =='

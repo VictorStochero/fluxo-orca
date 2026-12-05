@@ -9,6 +9,16 @@ for g in "$HOME"/.config/herd/bin/services/mariadb/*/bin "$HOME"/.config/herd/bi
 done
 export PATH
 
+envs_do_phpunit() { # diretório [comando php…] — NOME=valor das <env>/<server> do phpunit.xml (ou .dist), uma por linha
+    # Fora as chaves de banco e de prefixo que o setup reescreve no .env.testing: senão o migrate iria para o banco do principal.
+    local d="$1" f=phpunit.xml; shift; [ $# -gt 0 ] || set -- php
+    [ -f "$d/$f" ] || f=phpunit.xml.dist; [ -f "$d/$f" ] || return 0
+    { ( cd "$d" && "$@" -r '$x = @simplexml_load_file($argv[1]); if (!$x) exit;
+        foreach ($x->xpath("//php/env|//php/server") as $e) { $n = (string) $e["name"];
+            if (!preg_match("/^[A-Za-z_][A-Za-z0-9_]*$/", $n) || preg_match("/DATABASE|^DB_|_DB$|BASENAME|_PREFIX$/i", $n)) continue;
+            echo $n, "=", str_replace(["\r", "\n"], " ", (string) $e["value"]), "\n"; }' "$f" 2>/dev/null ) || true; } | tr -d '\r'
+}
+
 env_de() { # arquivo chave — vazio se não houver (sempre status 0: chave ausente é normal sob set -e/pipefail)
     { grep -hE "^$2=" "$1" 2>/dev/null || true; } | head -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/' | tr -d '\r'
 }

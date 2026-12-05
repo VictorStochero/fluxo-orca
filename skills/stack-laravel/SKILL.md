@@ -23,7 +23,7 @@ description: Use antes de escrever, revisar ou testar código PHP num projeto La
 - DDEV/Sail: sem comando, `~/.agents/bin/agent-pool test` detecta e roda dentro do container; com `-- <comando>`, prefixar `ddev artisan test …` / `./vendor/bin/sail artisan test …`.
 
 ## Worktree
-- Pelo Orca: `wt-setup.sh` (skill `worktree-orca`) faz `.env`, bancos, `composer install`, `npm ci`/build, `migrate --seed` (ou `WT_SEEDER`), `migrate --env=testing`, `storage:link`, `boost:install` e lista a suíte.
+- Pelo Orca: `wt-setup.sh` (skill `worktree-orca`) faz `.env`, bancos, `composer install`, `npm ci`/build, `migrate --seed` (ou `WT_SEEDER`), `migrate --env=testing` (com as `<env>` do `phpunit.xml`), `storage:link`, `boost:install` e lista a suíte.
 - Fora do Orca: `/worktree <flag> <contexto>` (plugin `laravel-worktree`).
 
 ## Armadilhas
