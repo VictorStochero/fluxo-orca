@@ -254,10 +254,10 @@ if [ $stack = laravel ]; then
     fi
     if [ -f .env.testing ]; then
         # Banco de teste migrado no ambiente dos testes: as <env> do phpunit.xml valem sobre o .env.testing (ex.: desligar triggers ou observers no migrate).
-        envs=(); while IFS= read -r l; do envs+=("$l"); done < <(envs_do_phpunit "$raiz")
-        # shortcut: no DDEV as <env> não entram no container; passar por `ddev exec env …` se algum projeto precisar.
-        if [ "$WT_SITES" = ddev ]; then artisan migrate --env=testing --force
-        else ( for e in ${envs[@]+"${envs[@]}"}; do export "$e"; done; php artisan migrate --env=testing --force )
+        php_teste=(php); [ "$WT_SITES" = ddev ] && php_teste=(ddev exec --raw php)
+        vars_phpunit=(); while IFS= read -r l; do vars_phpunit+=("$l"); done < <(envs_do_phpunit "$raiz" "${php_teste[@]}")
+        if [ "$WT_SITES" = ddev ]; then ddev exec --raw env ${vars_phpunit[@]+"${vars_phpunit[@]}"} php artisan migrate --env=testing --force
+        else ( for e in ${vars_phpunit[@]+"${vars_phpunit[@]}"}; do export "$e"; done; php artisan migrate --env=testing --force )
         fi
     fi
     artisan storage:link >/dev/null 2>&1 || true
