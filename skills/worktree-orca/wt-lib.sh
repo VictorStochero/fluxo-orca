@@ -9,6 +9,11 @@ for g in "$HOME"/.config/herd/bin/services/mariadb/*/bin "$HOME"/.config/herd/bi
 done
 export PATH
 
+envs_do_phpunit() { # diretório — NOME=valor das <env> do phpunit.xml (ou .dist), uma por linha, sem as DB_* (o banco é o do .env.testing)
+    local f="$1/phpunit.xml"; [ -f "$f" ] || f="$1/phpunit.xml.dist"; [ -f "$f" ] || return 0
+    { grep -v '<!--' "$f" | sed -n 's/.*<env name="\([^"]*\)" value="\([^"]*\)".*/\1=\2/p' | grep -v '^DB_' || true; } | tr -d '\r'
+}
+
 env_de() { # arquivo chave — vazio se não houver (sempre status 0: chave ausente é normal sob set -e/pipefail)
     { grep -hE "^$2=" "$1" 2>/dev/null || true; } | head -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/' | tr -d '\r'
 }

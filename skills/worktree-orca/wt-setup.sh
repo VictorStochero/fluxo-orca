@@ -252,7 +252,14 @@ if [ $stack = laravel ]; then
     elif [ "${WT_SEM_SEED:-0}" = 1 ]; then artisan migrate --force
     else artisan migrate --seed --force
     fi
-    [ -f .env.testing ] && artisan migrate --env=testing --force
+    if [ -f .env.testing ]; then
+        # Banco de teste migrado no ambiente dos testes: as <env> do phpunit.xml valem sobre o .env.testing (ex.: desligar triggers ou observers no migrate).
+        envs=(); while IFS= read -r l; do envs+=("$l"); done < <(envs_do_phpunit "$raiz")
+        # shortcut: no DDEV as <env> não entram no container; passar por `ddev exec env …` se algum projeto precisar.
+        if [ "$WT_SITES" = ddev ]; then artisan migrate --env=testing --force
+        else ( for e in ${envs[@]+"${envs[@]}"}; do export "$e"; done; php artisan migrate --env=testing --force )
+        fi
+    fi
     artisan storage:link >/dev/null 2>&1 || true
     if grep -qs '"laravel/boost"' composer.json; then
         echo '== boost =='
