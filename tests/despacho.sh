@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prova do despacho-orca.sh na Agent tool: Explore só com Haiku; Fable bloqueado; Plan e guia livres.
+# Prova do despacho-orca.sh na Agent tool: Explore só com Haiku; Fable bloqueado; Plan e guia livres; trabalho barrado só num terminal do Orca.
 # Uso: bash tests/despacho.sh
 raiz=$(cd "$(dirname "$0")/.." && pwd)
 falhas=0
