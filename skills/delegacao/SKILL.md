@@ -5,7 +5,7 @@ description: Use antes de despachar qualquer agente (escritor, revisor, levantam
 
 # Delegação — via Orca orchestration
 
-**Trabalho é worker do Orca** (decisão do usuário): escritor, revisor, auditor, verificador e segunda opinião — visível, com `ask` e `worker_done`. **Consulta curta read-only** (Explore, documentação, claude-code-guide, Plan) segue no Agent tool. `claude -p` / `agy -p` não despacham. Imposto pelo hook `despacho-orca.sh` do plugin, que libera com o Orca fora do ar e na sessão aberta no terminal do PhpStorm (lá o subagente usa o MCP do PhpStorm). Antes do primeiro comando da sessão: invocar o skill `orchestration` e rodar `orca skills get orchestration` (guia da versão instalada); referências sob demanda com `--reference references/<arquivo>.md`.
+**Trabalho é worker do Orca** (decisão do usuário): escritor, revisor, auditor, verificador e segunda opinião — visível, com `ask` e `worker_done`. **Consulta curta read-only** (Explore, documentação, claude-code-guide, Plan) segue no Agent tool. `claude -p` / `agy -p` não despacham. Imposto pelo hook `despacho-orca.sh` do plugin, que só vale num terminal do Orca (`TERM_PROGRAM=Orca`) com o Orca no ar; em sessão fora dele (outro terminal, IDE) o trabalho vai por subagente da Agent tool. Antes do primeiro comando da sessão: invocar o skill `orchestration` e rodar `orca skills get orchestration` (guia da versão instalada); referências sob demanda com `--reference references/<arquivo>.md`.
 
 ## Loop do coordenador (sessão principal)
 ```text
