@@ -24,7 +24,7 @@ if [ "$tool" = "Agent" ]; then
     fi
 elif printf '%s' "$in" | grep -qE '(^|["'"'"';&|( ])(claude|claude-team|agy)(\.exe)?[[:space:]][^;&|]*(-p|--print|--prompt)([[:space:]]|")' \
     && ! printf '%s' "$in" | grep -q '/usage'; then
-    motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration). agy só como segunda opinião read-only, também via worker."
+    motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta."
 fi
 [ -z "$motivo" ] && exit 0
 # Fora de um terminal do Orca (outro terminal, IDE) não há worker a despachar: subagente liberado.
