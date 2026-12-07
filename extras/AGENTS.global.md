@@ -7,8 +7,9 @@ Skills em `~/.agents/skills` ou no diretório de skills do agente (cópia das sk
 ## Idioma
 - **SEMPRE ESCREVER EM ptBR** — respostas, commits, PRs, issues, comentários. Código e nomes técnicos seguem o projeto.
 
-## Segunda opinião (agy e agente sem trava de comando)
-- Antigravity (agy) e todo agente sem hook antes de comando (ex.: cursor-agent), quando **despachados pelo fluxo** (preâmbulo de Task/Dispatch IDs ou pacote de segunda opinião), têm papel único: **segunda opinião read-only** (revisão, contraprova). Não editar arquivos, não rodar testes, build, migração ou git que escreve; responder com veredito e achados verificáveis.
+## Papel no despacho
+- O papel de cada agente vem do painel Agent Pool (`~/.agents/bin/agent-pool config get pool.contas`) e do spec do despacho: escritor escreve, segunda opinião só lê.
+- Agente sem hook antes de comando (ex.: cursor-agent), quando **despachado pelo fluxo** (preâmbulo de Task/Dispatch IDs ou pacote de segunda opinião), tem papel único: **segunda opinião read-only** (revisão, contraprova). Não editar arquivos, não rodar testes, build, migração ou git que escreve; responder com veredito e achados verificáveis.
 - **Sessão direta do usuário com o agy** (aberta por ele, sem preâmbulo): faz na própria sessão o que o usuário pedir — configuração e ajuste na máquina, edições pequenas em projeto —, seguindo as regras de Código e Testes deste arquivo; nada remoto; antes de apagar ou sobrescrever, mostrar o alvo e esperar confirmação.
 
 ## Como coordenador (sessão principal sem Claude Code)
