@@ -16,13 +16,19 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|PowerShell|Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/protege-config.sh\"", "shell": "bash", "timeout": 10 }
+        ]
+      },
+      {
         "matcher": "Bash|PowerShell|Edit",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/bloqueia-bulk.sh\"", "shell": "bash", "timeout": 10 }
         ]
       },
       {
-        "matcher": "Agent|Bash|PowerShell",
+        "matcher": "Agent|Bash|PowerShell|Edit|Write",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/despacho-orca.sh\"", "shell": "bash", "timeout": 10 }
         ]

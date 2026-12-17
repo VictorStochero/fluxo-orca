@@ -29,7 +29,7 @@ Saídas: uma linha legível por padrão e `--json` quando pedido. Códigos: **0*
 - Fluxo de reserva e liberação no despacho: skill `delegacao`.
 
 ## Configuração
-`~/.agents/bin/agent-pool config get [chave]` (sem chave imprime tudo; `pool.contas` lista as contas com `agente`, `config`, `comando`, `vagas`, `peso`, `papeis`, `ativo`, `modelo`) e `~/.agents/bin/agent-pool config set chave=valor …` — validação única, tudo ou nada.
+`~/.agents/bin/agent-pool config get [chave]` (sem chave imprime tudo; `pool.contas` lista as contas com `agente`, `config`, `comando`, `vagas`, `peso`, `papeis`, `ativo`, `modelo`). Alterações (`~/.agents/bin/agent-pool config set chave=valor …` — validação única, tudo ou nada) são **exclusivas do usuário** no terminal ou pelo painel "Agent Pool" no Orca: agentes são bloqueados por hook ao tentar rodar `config set` ou editar `~/.agents/agent-pool/config.json`.
 - Pool: `pool.teto`, `pool.ram_min`, `pool.escolha=ritmo|ordem`, `pool.ordem=a,b,c`.
 - Conta: `conta.<nome>.vagas|peso|papeis|ativo|config|comando|modelo` (`modelo` = o `--model` que `writer`/`second` indicam, e a cota segue o limite desse modelo; vazio = padrão do agente) e `conta.<nome>.adicionar=<agente|auto>` / `conta.<nome>.remover=1`.
 - Papéis: `escritor revisor verificador mecanico segunda-opiniao orquestra`. Papel de trabalho (`escritor`, `revisor`, `verificador`, `mecanico`) só em agente com imposição provada; `orquestra` ou lista vazia = conta só medida, nunca escolhida. A conta principal pode revisar/verificar; só `orquestra` fica fora do pool.

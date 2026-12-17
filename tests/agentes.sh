@@ -34,10 +34,74 @@ for c in 'forge-x deploy' 'forge-x.bat deploy' 'HOME=/tmp/x forge deploy' 'curl 
     printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null
     igual "exit2: bloqueia $c" 2 $?
 done
+contem 'exit2: bloqueia forge.laravel.com/api' 2 "$(printf '{"tool_name":"Bash","tool_input":{"command":"curl -X PUT https://forge.laravel.com/api/x"}}' | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null; echo $?)"
 for c in 'ls forge-notas' 'git commit -m \"forge\"' 'grep forge arquivo'; do
     printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null
     igual "exit2: libera $c" 0 $?
 done
+
+# --- agy e codex: paridade completa (force_ask/ask em humano, deny em worker, SQL, invoke_subagent, faixa rápida e guia Laravel) ---
+mkdir -p "$HOME/.claude" "$HOME/.agents/agent-pool" "$tmp/orca-bin"
+printf '#!/bin/sh\necho "{\"ok\":true}"\n' > "$tmp/orca-bin/orca"; chmod +x "$tmp/orca-bin/orca"
+tp_humano="$tmp/tp_humano.jsonl"; echo '{"user":"oi"}' > "$tp_humano"
+tp_worker="$tmp/tp_worker.jsonl"; echo '--dispatch-id ctx_abc123' > "$tp_worker"
+
+saida_agy_ok=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+igual 'agy: comando comum devolve allow (nunca ask)' '{"decision":"allow"}' "$saida_agy_ok"
+saida_agy_ssh=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ssh -V"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: ssh sem transcript (fail-closed) devolve deny' '"decision":"deny"' "$saida_agy_ssh"
+saida_agy_ssh_w=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"ssh -V"}}}' "$tp_worker" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: ssh em worker devolve deny' '"decision":"deny"' "$saida_agy_ssh_w"
+saida_agy_ssh_h=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"ssh -V"}}}' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: ssh em sessão humana devolve force_ask' '"decision":"force_ask"' "$saida_agy_ssh_h"
+saida_agy_push_h=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"git push origin main"}}}' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: git push em sessão humana devolve force_ask' '"decision":"force_ask"' "$saida_agy_push_h"
+tp_coord_falso="$tmp/tp_coord_falso.jsonl"
+cat > "$tp_coord_falso" <<'EOF'
+{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"faça push"}
+{"source":"MODEL","type":"GENERIC","content":"lendo arquivo com --dispatch-id ctx_abc123"}
+EOF
+saida_agy_push_falso=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"git push origin main"}}}' "$tp_coord_falso" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: push em coordenador com ctx_ só no MODEL devolve force_ask' '"decision":"force_ask"' "$saida_agy_push_falso"
+saida_agy_sql=$(python3 -c 'import json,sys; print(json.dumps({"transcriptPath":sys.argv[1],"toolCall":{"name":"run_command","args":{"CommandLine":"ssh prod \"mysql app -e \\\"UPDATE users SET a=1\\\"\""}}}))' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: SQL UPDATE sem transação devolve deny mesmo em sessão humana' '"decision":"deny"' "$saida_agy_sql"
+saida_agy_set=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"~/.agents/bin/agent-pool config set pool.teto=0"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: config set devolve deny' '"decision":"deny"' "$saida_agy_set"
+saida_agy_edit=$(printf '{"toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$HOME/.claude/settings.json" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: write_file em settings.json devolve deny' '"decision":"deny"' "$saida_agy_edit"
+
+# agy: invoke_subagent e faixa rápida (>3 arquivos de produção) dentro do Orca
+saida_agy_sub=$(ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" printf '{"transcriptPath":"%s","toolCall":{"name":"invoke_subagent","args":{"TypeName":"self","Prompt":"implemente X"}}}' "$tp_humano" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: invoke_subagent de escrita no Orca devolve deny' '"decision":"deny"' "$saida_agy_sub"
+saida_agy_res=$(ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" printf '{"transcriptPath":"%s","toolCall":{"name":"invoke_subagent","args":{"TypeName":"research","Prompt":"leia arquivos"}}}' "$tp_humano" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+igual 'agy: invoke_subagent research devolve allow' '{"decision":"allow"}' "$saida_agy_res"
+
+repo_faixa="$tmp/repo-faixa"
+git init -q "$repo_faixa" && (cd "$repo_faixa" && git config user.email t@t && git config user.name t && mkdir -p src && touch src/a.js src/b.js src/c.js && git add . && git commit -qm init && echo 1 > src/a.js && echo 1 > src/b.js && echo 1 > src/c.js)
+saida_faixa_coord=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_file","args":{"Path":"%s/src/d.js"}}}' "$tp_humano" "$repo_faixa" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: 4º arquivo de produção no coordenador devolve deny' '"decision":"deny"' "$saida_faixa_coord"
+saida_faixa_worker=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_file","args":{"Path":"%s/src/d.js"}}}' "$tp_worker" "$repo_faixa" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+igual 'agy: 4º arquivo em worker devolve allow' '{"decision":"allow"}' "$saida_faixa_worker"
+saida_faixa_falso=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_file","args":{"Path":"%s/src/d.js"}}}' "$tp_coord_falso" "$repo_faixa" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: 4º arquivo em coordenador com ctx_ só no MODEL devolve deny' '"decision":"deny"' "$saida_faixa_falso"
+
+# agy: guia Laravel
+repo_lar="$tmp/repo-lar"
+git init -q "$repo_lar" && mkdir -p "$repo_lar/app" "$repo_lar/wiki/arquitetura" && echo '{"require":{"laravel/framework":"^12"}}' > "$repo_lar/composer.json" && echo '# idx' > "$repo_lar/wiki/arquitetura/README.md"
+tp_lar_sem="$tmp/tp_lar_sem.jsonl"; echo '{}' > "$tp_lar_sem"
+tp_lar_com="$tmp/tp_lar_com.jsonl"; printf 'laravel-best-practices/SKILL.md\nwiki/arquitetura/README.md\n' > "$tp_lar_com"
+saida_lar_sem=$(printf '{"transcriptPath":"%s","toolCall":{"name":"edit_file","args":{"Path":"%s/app/User.php"}}}' "$tp_lar_sem" "$repo_lar" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: editar PHP Laravel sem guia devolve deny' '"decision":"deny"' "$saida_lar_sem"
+saida_lar_com=$(printf '{"transcriptPath":"%s","toolCall":{"name":"edit_file","args":{"Path":"%s/app/User.php"}}}' "$tp_lar_com" "$repo_lar" | bash "$HOME/.cache/guarda-externos.sh" agy)
+igual 'agy: editar PHP Laravel com guia lido devolve allow' '{"decision":"allow"}' "$saida_lar_com"
+
+# codex: config set, remoto em humano (ask) vs worker (deny)
+saida_codex_set=$(printf '{"tool_name":"exec_command","tool_input":{"cmd":"agent-pool config set pool.teto=0"}}' | bash "$HOME/.cache/guarda-externos.sh" codex)
+contem 'codex: config set devolve permissionDecision deny' '"permissionDecision":"deny"' "$saida_codex_set"
+saida_codex_ssh_h=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" codex)
+contem 'codex: ssh em sessão humana devolve ask' '"permissionDecision":"ask"' "$saida_codex_ssh_h"
+saida_codex_ssh_w=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$tp_worker" | bash "$HOME/.cache/guarda-externos.sh" codex)
+contem 'codex: ssh em worker devolve deny' '"permissionDecision":"deny"' "$saida_codex_ssh_w"
 
 # --- plugin do opencode: mesmo guarda, via tool.execute.before ---
 if command -v node >/dev/null 2>&1; then
@@ -74,6 +138,10 @@ entrada=$(printf '{"transcript_path":"%s"}' "$tmp/transcript.txt")
 fim() { printf '%s' "$entrada" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" "$@"; }
 contem 'fim-worker: padrão bloqueia com block' '"decision":"block"' "$(fim)"
 contem 'fim-worker: gemini usa deny' '"decision":"deny"' "$(fim gemini)"
+entrada_agy=$(printf '{"transcriptPath":"%s","continuationActive":false}' "$tmp/transcript.txt")
+contem 'fim-worker: agy usa continue com transcriptPath' '"decision":"continue"' "$(printf '%s' "$entrada_agy" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
+entrada_agy_cont=$(printf '{"transcriptPath":"%s","continuationActive":true}' "$tmp/transcript.txt")
+igual 'fim-worker: agy com continuationActive=true sai vazio' '' "$(printf '%s' "$entrada_agy_cont" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
 
 # --- instala-agente.sh ---
 inst() { bash "$raiz/skills/limites-cota/instala-agente.sh" "$@" 2>&1; }
@@ -170,10 +238,11 @@ igual 'atalho: sem a raiz falha' 1 "$rc"
 contem 'atalho: sem a raiz explica' 'raiz do fluxo-orca desconhecida' "$saida"
 CLAUDE_PLUGIN_ROOT="$raiz" bash "$raiz/hooks/instala-scripts.sh"
 
-# Agy: trava no hooks.json do Antigravity, skills no diretório dele.
+# Agy: trava e Stop no hooks.json do Antigravity, skills no diretório dele.
 mkdir -p "$HOME/.gemini/config"
 inst antigravity --aplicar >/dev/null
 igual 'agy: matcher *' '*' "$(ha_json "$HOME/.gemini/config/hooks.json" 'd["guarda-externos"]["PreToolUse"][0]["matcher"]')"
+contem 'agy: fim-worker em Stop (formato flat)' 'fim-worker' "$(ha_json "$HOME/.gemini/config/hooks.json" 'd["guarda-externos"]["Stop"][0]["command"]')"
 [ -f "$HOME/.gemini/config/skills/fila-testes/SKILL.md" ] && ok 'agy: skills no diretório do agente' || ruim 'agy: skills fora do diretório do agente'
 sem_mudanca antigravity antigravity
 

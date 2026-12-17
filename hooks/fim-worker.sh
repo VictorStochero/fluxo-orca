@@ -1,10 +1,10 @@
 #!/bin/bash
 # Stop: worker do Orca não encerra o turno sem worker_done — o coordenador só sabe que acabou por ele.
-# Vale para Claude Code, Codex e Kimi (mesmo JSON de bloqueio); com o argumento gemini (AfterAgent) a decisão é deny. Fora de worker, ou com o Orca fora do ar, não faz nada.
+# Vale para Claude Code, Codex e Kimi (mesmo JSON de bloqueio); com gemini (AfterAgent) a decisão é deny; com agy (Stop) a decisão é continue. Fora de worker, ou com o Orca fora do ar, não faz nada.
 in=$(cat)
 # Uma cobrança só: na segunda parada o Orca acorda o coordenador com escalation.
-printf '%s' "$in" | grep -q '"stop_hook_active"[[:space:]]*:[[:space:]]*true' && exit 0
-tp=$(printf '%s' "$in" | grep -o '"transcript_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"//; s/"$//; s/\\\\/\\/g')
+printf '%s' "$in" | grep -qE '"(stop_hook_active|continuationActive)"[[:space:]]*:[[:space:]]*true' && exit 0
+tp=$(printf '%s' "$in" | grep -oE '"(transcript_path|transcriptPath)"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"//; s/"$//; s/\\\\/\\/g')
 [ -n "$tp" ] && command -v cygpath >/dev/null 2>&1 && tp=$(cygpath -u "$tp")
 [ -f "$tp" ] || exit 0
 # O preâmbulo do Orca traz --dispatch-id; o último é o dispatch vigente (um terminal pode receber vários).
@@ -21,6 +21,10 @@ cmd=$(grep -o -- "orca orchestration send --from term_[A-Za-z0-9-]* --type worke
 [ -n "$cmd" ] || cmd="orca orchestration send --type worker_done (comando completo no preâmbulo do Orca) --dispatch-id $d"
 motivo="Você é worker do Orca (dispatch $d, status $st) e ainda não enviou o worker_done; sem ele o coordenador fica esperando. Se a tarefa terminou ou não tem como seguir, envie agora, uma vez: $cmd — com o resumo real em --subject/--body e --outcome failed se não concluiu. Se ainda há trabalho, continue."
 motivo=$(printf '%s' "$motivo" | sed 's/\\/\\\\/g; s/"/\\"/g')
-decisao=block; [ "${1:-}" = gemini ] && decisao=deny
+decisao=block
+case "${1:-}" in
+    gemini) decisao=deny ;;
+    agy) decisao=continue ;;
+esac
 printf '{"decision":"%s","reason":"%s"}\n' "$decisao" "$motivo"
 exit 0

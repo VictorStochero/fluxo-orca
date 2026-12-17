@@ -1,7 +1,8 @@
 """Edita a configuração de hooks dos agentes (JSON e trust do Codex) de forma idempotente; usado por instala-agente.sh.
 
-  grava-hook.py hook  <arquivo> <a.b.c> <grupo-json> [--dry]   acrescenta o grupo à lista em a.b.c se o comando ainda não está lá → "ja N" | "novo N"
-  grava-hook.py set   <arquivo> <a.b.c> <valor-json> [--dry]   grava o valor se diferente → "ja" | "novo"
+  grava-hook.py hook      <arquivo> <a.b.c> <grupo-json> [--dry]    acrescenta o grupo à lista em a.b.c → "ja N" | "novo N"
+  grava-hook.py hook-flat <arquivo> <a.b.c> <handler-json> [--dry]  acrescenta o handler flat (sem wrapper hooks) → "ja N" | "novo N"
+  grava-hook.py set       <arquivo> <a.b.c> <valor-json> [--dry]    grava o valor se diferente → "ja" | "novo"
   grava-hook.py confia <config.toml> <hooks.json> <evento> <n> <comando> <timeout> [--dry]   confiança do hook no Codex → "ja" | "novo"
 """
 import hashlib, json, os, sys
@@ -42,6 +43,21 @@ def hook(arq, caminho, grupo, dry):
     print("novo", len(lista) - 1)
 
 
+def hook_flat(arq, caminho, handler, dry):
+    dados = carrega(arq)
+    pai, ultimo = desce(dados, caminho.split("."))
+    lista = pai.setdefault(ultimo, [])
+    cmd = handler["command"]
+    for i, h in enumerate(lista):
+        if isinstance(h, dict) and h.get("command") == cmd:
+            print("ja", i)
+            return
+    lista.append(handler)
+    if not dry:
+        grava(arq, dados)
+    print("novo", len(lista) - 1)
+
+
 def define(arq, caminho, valor, dry):
     dados = carrega(arq)
     pai, ultimo = desce(dados, caminho.split("."))
@@ -76,6 +92,8 @@ dry = "--dry" in a
 a = [x for x in a if x != "--dry"]
 if a[0] == "hook":
     hook(a[1], a[2], json.loads(a[3]), dry)
+elif a[0] == "hook-flat":
+    hook_flat(a[1], a[2], json.loads(a[3]), dry)
 elif a[0] == "set":
     define(a[1], a[2], json.loads(a[3]), dry)
 elif a[0] == "confia":

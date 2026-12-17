@@ -23,9 +23,33 @@ confere BLOQ 'Fable' '{"subagent_type":"Plan","model":"fable","prompt":"planeje 
 # Trabalho de escrita: bloqueado só num terminal do Orca no ar (orca falso no PATH).
 falso=$(mktemp -d); printf '#!/bin/sh\nexit 0\n' > "$falso/orca"; chmod +x "$falso/orca"
 trabalho='{"subagent_type":"general-purpose","prompt":"implemente X e faça commit"}'
-TERM_PROGRAM=Orca PATH="$falso:$PATH" confere BLOQ 'trabalho num terminal do Orca' "$trabalho"
-TERM_PROGRAM=zed PATH="$falso:$PATH" confere LIVRE 'trabalho fora do Orca (Zed)' "$trabalho"
-TERM_PROGRAM= PATH="$falso:$PATH" confere LIVRE 'trabalho sem TERM_PROGRAM' "$trabalho"
-rm -rf "$falso"
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" confere BLOQ 'trabalho num terminal do Orca' "$trabalho"
+ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" confere LIVRE 'trabalho fora do Orca (Zed)' "$trabalho"
+ORCA_CLI_COMMAND= TERM_PROGRAM= PATH="$falso:$PATH" confere LIVRE 'trabalho sem TERM_PROGRAM' "$trabalho"
+
+# Faixa rápida (Edit/Write): até 3 arquivos de produção ok; 4º bloqueado no coordenador no Orca; worker e fora do Orca livres.
+repo=$(mktemp -d)
+tpdir=$(mktemp -d)
+git init -q "$repo" && (cd "$repo" && git config user.email t@t && git config user.name t && mkdir -p src tests && touch src/a.php src/b.php src/c.php && git add . && git commit -qm init)
+tp_coord="$tpdir/coord.jsonl"; echo '{}' > "$tp_coord"
+tp_work="$tpdir/work.jsonl"; echo '--dispatch-id ctx_abc123' > "$tp_work"
+edit_confere() {
+    local r=LIVRE
+    printf '{"tool_name":"Edit","transcript_path":"%s","tool_input":{"file_path":"%s"}}' "$2" "$3" | bash "$raiz/hooks/despacho-orca.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: $4"; else ruim "esperado $1, veio $r: $4"; fi
+}
+(cd "$repo" && echo 1 > src/a.php && echo 1 > src/b.php)
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/src/c.php" '3º arquivo de produção na faixa rápida'
+(cd "$repo" && echo 1 > src/c.php)
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere BLOQ "$tp_coord" "$repo/src/d.php" '4º arquivo de produção no coordenador no Orca'
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/tests/DTest.php" 'arquivo de teste não conta na faixa rápida'
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_work" "$repo/src/d.php" '4º arquivo liberado para worker do Orca'
+tp_coord_tool="$tpdir/coord_tool.jsonl"
+cat > "$tp_coord_tool" <<'EOF'
+{"type":"user","message":{"content":[{"type":"tool_result","content":"trecho com --dispatch-id ctx_abc123"}]}}
+EOF
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere BLOQ "$tp_coord_tool" "$repo/src/d.php" '4º arquivo bloqueado com ctx_ só em tool_result'
+ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/src/d.php" '4º arquivo liberado fora do Orca'
+rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }
