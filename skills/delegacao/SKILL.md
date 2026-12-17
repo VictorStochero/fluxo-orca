@@ -12,7 +12,7 @@ Tarefa com uma frente só, que cabe numa etapa, vai para o subagente `fluxo-orca
 - O worktree da tarefa nasce como sempre (passo 2 do processo padrão, setup com banco próprio); a sessão coordenadora é aberta nele ou passa o caminho absoluto no pedido.
 - Pedido = o mesmo conteúdo do spec de worker (seção "Prompt do worker", com o `padrao-do-escritor.md`), mas na própria chamada. Sequencial: um escritor nativo por worktree de cada vez.
 - A cota sai da conta da sessão. Sessão acima do teto de cota, frentes paralelas, etapa longa (mais de ~30 min) ou outra conta/agente → worker do Orca (loop abaixo).
-- Verificação, gate de merge e subida seguem iguais (passos 5 a 8). O hook `despacho-orca.sh` libera a chamada e as edições do subagente `fluxo-orca:escritor`, que não contam na faixa rápida.
+- Verificação, gate de merge e subida seguem iguais (passos 5 a 8). Reprovado → nova chamada de `fluxo-orca:escritor` no mesmo worktree com todos os achados numa mensagem (ou SendMessage ao mesmo subagente, se ainda vivo); sem `send --to dispatch` nem `slot`. O hook `despacho-orca.sh` libera a chamada e as edições do subagente `fluxo-orca:escritor`, que não contam na faixa rápida.
 
 ## Loop do coordenador (sessão principal)
 ```text
