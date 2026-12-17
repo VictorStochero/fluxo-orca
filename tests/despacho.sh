@@ -26,6 +26,8 @@ trabalho='{"subagent_type":"general-purpose","prompt":"implemente X e faça comm
 ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" confere BLOQ 'trabalho num terminal do Orca' "$trabalho"
 ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" confere LIVRE 'trabalho fora do Orca (Zed)' "$trabalho"
 ORCA_CLI_COMMAND= TERM_PROGRAM= PATH="$falso:$PATH" confere LIVRE 'trabalho sem TERM_PROGRAM' "$trabalho"
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" confere LIVRE 'escritor nativo num terminal do Orca' '{"subagent_type":"fluxo-orca:escritor","prompt":"implemente X e faça commit"}'
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" confere BLOQ 'escritor nativo com Fable' '{"subagent_type":"fluxo-orca:escritor","model":"fable","prompt":"implemente X"}'
 
 # Faixa rápida (Edit/Write): até 3 arquivos de produção ok; 4º bloqueado no coordenador no Orca; worker e fora do Orca livres.
 repo=$(mktemp -d)
@@ -50,6 +52,14 @@ cat > "$tp_coord_tool" <<'EOF'
 EOF
 ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere BLOQ "$tp_coord_tool" "$repo/src/d.php" '4º arquivo bloqueado com ctx_ só em tool_result'
 ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/src/d.php" '4º arquivo liberado fora do Orca'
+sub_confere() { # esperado agent_type descrição
+    local r=LIVRE
+    printf '{"tool_name":"Edit","agent_id":"a1","agent_type":"%s","transcript_path":"%s","tool_input":{"file_path":"%s"}}' "$2" "$tp_coord" "$repo/src/d.php" \
+        | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" bash "$raiz/hooks/despacho-orca.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: $3"; else ruim "esperado $1, veio $r: $3"; fi
+}
+sub_confere LIVRE 'fluxo-orca:escritor' '4º arquivo liberado para o subagente escritor'
+sub_confere BLOQ 'general-purpose' '4º arquivo bloqueado para outro subagente'
 rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

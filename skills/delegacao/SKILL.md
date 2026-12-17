@@ -5,7 +5,14 @@ description: Use antes de despachar qualquer agente (escritor, revisor, levantam
 
 # Delegação — via Orca orchestration
 
-**Trabalho é worker do Orca** (decisão do usuário): escritor, revisor, auditor, verificador e segunda opinião — visível, com `ask` e `worker_done`. **Consulta curta read-only** (Explore, documentação, claude-code-guide, Plan) segue no Agent tool. `claude -p` / `agy -p` não despacham. Imposto pelo hook `despacho-orca.sh` do plugin, que só vale num terminal do Orca (`TERM_PROGRAM=Orca`) com o Orca no ar; em sessão fora dele (outro terminal, IDE) o trabalho vai por subagente da Agent tool. Antes do primeiro comando da sessão: invocar o skill `orchestration` e rodar `orca skills get orchestration` (guia da versão instalada); referências sob demanda com `--reference references/<arquivo>.md`.
+**Trabalho é worker do Orca** (decisão do usuário): escritor, revisor, auditor, verificador e segunda opinião — visível, com `ask` e `worker_done`. **Exceção: escritor nativo** (seção abaixo) para tarefa de uma frente. **Consulta curta read-only** (Explore, documentação, claude-code-guide, Plan) segue no Agent tool. `claude -p` / `agy -p` não despacham. Imposto pelo hook `despacho-orca.sh` do plugin, que só vale num terminal do Orca (`TERM_PROGRAM=Orca`) com o Orca no ar; em sessão fora dele (outro terminal, IDE) o trabalho vai por subagente da Agent tool. Antes do primeiro comando da sessão: invocar o skill `orchestration` e rodar `orca skills get orchestration` (guia da versão instalada); referências sob demanda com `--reference references/<arquivo>.md`.
+
+## Escritor nativo (padrão para tarefa de uma frente)
+Tarefa com uma frente só, que cabe numa etapa, vai para o subagente `fluxo-orca:escritor` da Agent tool, no worktree da sessão coordenadora, sem worker, sem reserva no pool e sem `orca-espera.sh`: o custo fixo do worker (terminal, spec, vaga, vigia, leitura de tela) fica maior que a tarefa.
+- O worktree da tarefa nasce como sempre (passo 2 do processo padrão, setup com banco próprio); a sessão coordenadora é aberta nele ou passa o caminho absoluto no pedido.
+- Pedido = o mesmo conteúdo do spec de worker (seção "Prompt do worker", com o `padrao-do-escritor.md`), mas na própria chamada. Sequencial: um escritor nativo por worktree de cada vez.
+- A cota sai da conta da sessão. Sessão acima do teto de cota, frentes paralelas, etapa longa (mais de ~30 min) ou outra conta/agente → worker do Orca (loop abaixo).
+- Verificação, gate de merge e subida seguem iguais (passos 5 a 8). Reprovado → nova chamada de `fluxo-orca:escritor` no mesmo worktree com todos os achados numa mensagem (ou SendMessage ao mesmo subagente, se ainda vivo); sem `send --to dispatch` nem `slot`. O hook `despacho-orca.sh` libera a chamada e as edições do subagente `fluxo-orca:escritor`, que não contam na faixa rápida.
 
 ## Loop do coordenador (sessão principal)
 ```text
@@ -30,16 +37,16 @@ bash ~/.cache/orca-tela.sh <handle> [N]         # tela do terminal do worker, se
 ## Modelos por papel
 | Papel | Worker | `--model` / `--effort` |
 |---|---|---|
-| Gate de merge: auditoria quando `.auditoria-pre-subida` é versionado, revisor nos demais | `claude` | Opus 5.5 / `high` |
+| Gate de merge: auditoria quando `.auditoria-pre-subida` é versionado, revisor nos demais | `claude` | Opus 5.5 / `high` no alto risco, `medium` no risco normal (nível pela skill `auditoria-pre-subida:auditar`, "Nível da auditoria") |
 | Verificador (só com achado da auditoria): confere achados já levantados | `claude` | Opus 5.5 / `medium` |
 | Implementação: escritor (código, testes, build, browser) | `claude` | Sonnet 5.5 / `medium` (nunca `low`); `high` em migration, segurança ou regra de negócio ambígua |
 | Implementação em paralelo (se o Codex estiver instalado): escritor das frentes independentes da mesma onda | `codex` | o modelo "workhorse" de código do Codex (par do Sonnet; hoje `gpt-6.1-sol`) / `medium` — nunca o topo de linha (`gpt-6-astra`) para escrita |
 | Levantamento, censo, contagem, mapear uso (consulta read-only) | Agent tool `Explore` com `model: haiku` (imposto pelo `despacho-orca.sh`: o Explore nativo herda o modelo da sessão) | Haiku 5.5 / `medium` |
-| Plano e consulta com julgamento (read-only) | Agent tool `Plan` / `general-purpose` | Sonnet 5.5, por `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` nas settings de cada conta (sem ele o subagente herda o Opus da sessão) |
+| Plano e consulta com julgamento (read-only) | Agent tool `Plan` / `general-purpose` | Sonnet 5.5, por `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` nas settings de cada conta (sem ele o subagente herda o modelo da sessão) |
 | Mecânico conferível (fixtures, edição com `old_string` literal, mover por mapa) | `claude` | Haiku 5.5 / `low` |
-| Segunda opinião (read-only): revisão adversarial complementar, contraprova de diagnóstico | Conta escolhida por `~/.agents/bin/agent-pool second --family <família do escritor>` | A candidata de maior folga entre Gemini do agy (cota do grupo `gemini-4-argon`), grupo misto do agy e Codex, de outra família, com teto próprio de 60% |
+| Segunda opinião (read-only): revisão adversarial complementar, contraprova de diagnóstico | Conta escolhida por `~/.agents/bin/agent-pool second --family <família do escritor>` | O `modelo` da conta que o `second` devolver (outra família, maior folga, teto próprio de 60%) |
 
-- **Codex divide a onda com o Sonnet**: frentes independentes repartidas entre `claude` e `codex`; acima de 80% de cota o Codex sai da vez e o Sonnet assume. Mesmo spec autossuficiente, mesmo gate Opus e mesma verificação na sessão principal. Regras, skills e hook de guarda do Codex: GUIA, seção de agentes externos.
+- **Outro agente (Codex, agy…) só quando o pool o escolher** para uma frente: mesmo spec autossuficiente, mesmo gate Opus e mesma verificação na sessão principal; quais contas trabalham e com que frequência é configuração do pool, não regra desta skill. Regras, skills e hook de guarda do Codex: GUIA, seção de agentes externos.
 - **Papel e modelo de cada conta vêm do painel Agent Pool** (`~/.agents/bin/agent-pool config get pool.contas`): a conta que o `writer`/`second` devolve é a que trabalha, com o `modelo` dela, sem regra fixa por agente nesta skill. Nenhuma conta substitui o gate Opus obrigatório. Pacote da segunda opinião = só o diff e os arquivos tocados (não o repositório) e a pergunta fixa “ache o caso que quebra”; a resposta vem limitada a achados com `arquivo:linha`, sem narrativa (alvo ≤ 3 KB), conferida pela sessão principal.
 
 - **Orquestrador é a sessão principal**, não um agente à parte. **Faixa rápida**: até 3 arquivos de produção (mais os testes), sem migration, policy/permissão, autenticação, rota nova, pagamento, job/fila, integração externa nem decisão de arquitetura — ela faz direto no worktree dela, roda os testes pela fila, e o gate Opus continua obrigatório antes do merge. Fora disso, ou com frentes paralelas, vai para escritor em worktree próprio.
