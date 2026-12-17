@@ -151,4 +151,15 @@ for cmd in 'ssh host ls' 'git push origin main' 'gh pr create --title x --body y
     igual "Worker bloqueia remoto duro (rc 2): $cmd" 2 $?
 done
 
+# 7. Coordenador com --dispatch-id apenas em tool_result mantém ask (não confunde com worker)
+tp_coord_tool="$tmp/tp_coord_tool.jsonl"
+cat > "$tp_coord_tool" <<'EOF'
+{"type":"user","message":{"content":[{"type":"tool_result","content":"exemplo --dispatch-id ctx_123abc"}]}}
+EOF
+payload=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"transcript_path":sys.argv[2],"tool_input":{"command":"git push origin main"}}))' "$HOME/repo" "$tp_coord_tool")
+out=$(run_hook "$payload" 2>/dev/null)
+igual "Coordenador com ctx_ em tool_result mantém ask (rc 0)" 0 $?
+dec=$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["hookSpecificOutput"]["permissionDecision"])' 2>/dev/null || echo "INVALID")
+igual "Coordenador com ctx_ em tool_result mantém decision ask" "ask" "$dec"
+
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

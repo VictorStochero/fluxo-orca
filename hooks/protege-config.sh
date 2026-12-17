@@ -23,7 +23,7 @@ if [ -z "$py" ]; then
 fi
 
 printf '%s' "$in" | "$py" -I -c '
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 try:
     data = json.load(sys.stdin)
@@ -385,11 +385,91 @@ def inspect(text):
 
 inspect(strip_heredoc_bodies(cmd))
 
-tp = data.get("transcript_path") or ""
+DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
+
+def _textos_conteudo(content):
+    textos = []
+    if isinstance(content, str):
+        textos.append(content)
+    elif isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and item.get("type") in ("text", "input_text") and isinstance(item.get("text"), str):
+                textos.append(item["text"])
+    return textos
+
+def extrair_dispatch_ids_usuario(text):
+    ids = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except Exception:
+            ids.extend(DISPATCH_RE.findall(line))
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("source") == "MODEL" or obj.get("type") in ("GENERIC", "assistant"):
+            continue
+        textos = []
+        if obj.get("type") == "USER_INPUT" or obj.get("source") == "USER_EXPLICIT":
+            c = obj.get("content")
+            if isinstance(c, str):
+                textos.append(c)
+        elif obj.get("type") == "user":
+            msg = obj.get("message")
+            c = msg.get("content") if isinstance(msg, dict) else obj.get("content")
+            textos.extend(_textos_conteudo(c))
+        elif obj.get("role") == "user":
+            textos.extend(_textos_conteudo(obj.get("content")))
+        else:
+            payload = obj.get("payload")
+            if isinstance(payload, dict):
+                if payload.get("type") == "user_message" and isinstance(payload.get("message"), str):
+                    textos.append(payload["message"])
+                elif payload.get("role") == "user":
+                    textos.extend(_textos_conteudo(payload.get("content")))
+        for t in textos:
+            ids.extend(DISPATCH_RE.findall(t))
+    return ids
+
+def eh_worker_orca(text):
+    ids = extrair_dispatch_ids_usuario(text)
+    if not ids:
+        return False
+    did = ids[-1]
+    handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
+    if handle and os.environ.get("TERM_PROGRAM") == "Orca":
+        cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+        try:
+            st = subprocess.run([cmd_orca, "status", "--json"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+            if st.returncode == 0:
+                r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=3)
+                if r.returncode == 0:
+                    try:
+                        res = json.loads(r.stdout)
+                    except Exception:
+                        res = None
+                    if isinstance(res, dict):
+                        if res.get("ok") is True:
+                            return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
+                        if res.get("ok") is False:
+                            return False
+                else:
+                    err_low = (r.stderr or "").lower()
+                    out_compact = re.sub(r"\s+", "", r.stdout or "")
+                    if "not found" in err_low or "\"ok\":false" in out_compact:
+                        return False
+        except Exception:
+            pass
+    return True
+
+tp = data.get("transcript_path") or data.get("transcriptPath") or ""
 is_worker = False
 if isinstance(tp, str) and tp and os.path.isfile(tp):
     try:
-        is_worker = bool(re.search(r"--dispatch-id ctx_[0-9a-f]+", open(tp, encoding="utf-8", errors="ignore").read()))
+        is_worker = eh_worker_orca(open(tp, encoding="utf-8", errors="ignore").read())
     except OSError:
         pass
 

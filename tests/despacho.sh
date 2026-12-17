@@ -44,6 +44,11 @@ ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_
 ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere BLOQ "$tp_coord" "$repo/src/d.php" '4º arquivo de produção no coordenador no Orca'
 ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/tests/DTest.php" 'arquivo de teste não conta na faixa rápida'
 ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere LIVRE "$tp_work" "$repo/src/d.php" '4º arquivo liberado para worker do Orca'
+tp_coord_tool="$tpdir/coord_tool.jsonl"
+cat > "$tp_coord_tool" <<'EOF'
+{"type":"user","message":{"content":[{"type":"tool_result","content":"trecho com --dispatch-id ctx_abc123"}]}}
+EOF
+ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere BLOQ "$tp_coord_tool" "$repo/src/d.php" '4º arquivo bloqueado com ctx_ só em tool_result'
 ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" edit_confere LIVRE "$tp_coord" "$repo/src/d.php" '4º arquivo liberado fora do Orca'
 rm -rf "$falso" "$repo" "$tpdir"
 

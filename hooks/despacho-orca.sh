@@ -30,19 +30,87 @@ elif [ "$tool" = "Edit" ] || [ "$tool" = "Write" ]; then
     [ "${TERM_PROGRAM:-}" = "Orca" ] || exit 0
     orca_cmd=${ORCA_CLI_COMMAND:-orca}
     "$orca_cmd" status --json >/dev/null 2>&1 || exit 0
-    tp=$(printf '%s' "$in" | grep -oE '"transcript_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/; s/\\\\/\//g')
-    if [ -n "$tp" ] && [ -f "$tp" ] && grep -qE -- '--dispatch-id ctx_[0-9a-f]+' "$tp"; then
-        exit 0
-    fi
     py=""
     for p in python3 python; do
         command -v "$p" >/dev/null 2>&1 && "$p" -c '' 2>/dev/null && { py=$p; break; }
     done
     if [ -n "$py" ]; then
         excedeu=$(printf '%s' "$in" | "$py" -I -c '
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 try: d = json.load(sys.stdin)
 except Exception: sys.exit(0)
+DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
+def _textos_conteudo(content):
+    textos = []
+    if isinstance(content, str): textos.append(content)
+    elif isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and item.get("type") in ("text", "input_text") and isinstance(item.get("text"), str):
+                textos.append(item["text"])
+    return textos
+def extrair_dispatch_ids_usuario(text):
+    ids = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line: continue
+        try: obj = json.loads(line)
+        except Exception:
+            ids.extend(DISPATCH_RE.findall(line))
+            continue
+        if not isinstance(obj, dict): continue
+        if obj.get("source") == "MODEL" or obj.get("type") in ("GENERIC", "assistant"): continue
+        textos = []
+        if obj.get("type") == "USER_INPUT" or obj.get("source") == "USER_EXPLICIT":
+            c = obj.get("content")
+            if isinstance(c, str): textos.append(c)
+        elif obj.get("type") == "user":
+            msg = obj.get("message")
+            c = msg.get("content") if isinstance(msg, dict) else obj.get("content")
+            textos.extend(_textos_conteudo(c))
+        elif obj.get("role") == "user":
+            textos.extend(_textos_conteudo(obj.get("content")))
+        else:
+            payload = obj.get("payload")
+            if isinstance(payload, dict):
+                if payload.get("type") == "user_message" and isinstance(payload.get("message"), str):
+                    textos.append(payload["message"])
+                elif payload.get("role") == "user":
+                    textos.extend(_textos_conteudo(payload.get("content")))
+        for t in textos:
+            ids.extend(DISPATCH_RE.findall(t))
+    return ids
+def eh_worker_orca(text):
+    ids = extrair_dispatch_ids_usuario(text)
+    if not ids: return False
+    did = ids[-1]
+    handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
+    if handle:
+        cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+        try:
+            r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=3)
+            if r.returncode == 0:
+                try: res = json.loads(r.stdout)
+                except Exception: res = None
+                if isinstance(res, dict):
+                    if res.get("ok") is True:
+                        return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
+                    if res.get("ok") is False:
+                        return False
+            else:
+                err_low = (r.stderr or "").lower()
+                out_compact = re.sub(r"\s+", "", r.stdout or "")
+                if "not found" in err_low or "\"ok\":false" in out_compact:
+                    return False
+        except Exception:
+            pass
+    return True
+tp = d.get("transcript_path") or d.get("transcriptPath") or ""
+if isinstance(tp, str) and tp and os.path.isfile(tp):
+    try:
+        if eh_worker_orca(open(tp, encoding="utf-8", errors="ignore").read()):
+            sys.exit(0)
+    except OSError:
+        pass
 ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
 arq = ti.get("file_path") or ""
 if not isinstance(arq, str) or not arq: sys.exit(0)

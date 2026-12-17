@@ -56,6 +56,13 @@ saida_agy_ssh_h=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command
 contem 'agy: ssh em sessão humana devolve force_ask' '"decision":"force_ask"' "$saida_agy_ssh_h"
 saida_agy_push_h=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"git push origin main"}}}' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" agy)
 contem 'agy: git push em sessão humana devolve force_ask' '"decision":"force_ask"' "$saida_agy_push_h"
+tp_coord_falso="$tmp/tp_coord_falso.jsonl"
+cat > "$tp_coord_falso" <<'EOF'
+{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"faça push"}
+{"source":"MODEL","type":"GENERIC","content":"lendo arquivo com --dispatch-id ctx_abc123"}
+EOF
+saida_agy_push_falso=$(printf '{"transcriptPath":"%s","toolCall":{"name":"run_command","args":{"CommandLine":"git push origin main"}}}' "$tp_coord_falso" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: push em coordenador com ctx_ só no MODEL devolve force_ask' '"decision":"force_ask"' "$saida_agy_push_falso"
 saida_agy_sql=$(python3 -c 'import json,sys; print(json.dumps({"transcriptPath":sys.argv[1],"toolCall":{"name":"run_command","args":{"CommandLine":"ssh prod \"mysql app -e \\\"UPDATE users SET a=1\\\"\""}}}))' "$tp_humano" | bash "$HOME/.cache/guarda-externos.sh" agy)
 contem 'agy: SQL UPDATE sem transação devolve deny mesmo em sessão humana' '"decision":"deny"' "$saida_agy_sql"
 saida_agy_set=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"~/.agents/bin/agent-pool config set pool.teto=0"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
@@ -75,6 +82,8 @@ saida_faixa_coord=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_fil
 contem 'agy: 4º arquivo de produção no coordenador devolve deny' '"decision":"deny"' "$saida_faixa_coord"
 saida_faixa_worker=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_file","args":{"Path":"%s/src/d.js"}}}' "$tp_worker" "$repo_faixa" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
 igual 'agy: 4º arquivo em worker devolve allow' '{"decision":"allow"}' "$saida_faixa_worker"
+saida_faixa_falso=$(printf '{"transcriptPath":"%s","toolCall":{"name":"write_file","args":{"Path":"%s/src/d.js"}}}' "$tp_coord_falso" "$repo_faixa" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: 4º arquivo em coordenador com ctx_ só no MODEL devolve deny' '"decision":"deny"' "$saida_faixa_falso"
 
 # agy: guia Laravel
 repo_lar="$tmp/repo-lar"
