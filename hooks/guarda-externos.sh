@@ -1,6 +1,7 @@
 #!/bin/bash
-# PreToolUse dos CLIs despachados sem humano (agy, codex, gemini, kimi, zcode, opencode):
-# nega comando remoto, bulk replace, agent-pool config set e escrita em configurações/hooks/permissões protegidas.
+# PreToolUse universal dos CLIs externos (agy, codex, gemini, kimi, zcode, opencode):
+# Aplica paridade com os hooks do Claude Code: Fable, anti-bypass, bulk replace, SQL remoto em transação,
+# despacho/faixa rápida no Orca, guia Laravel e controle de ações remotas (force_ask/ask em sessão humana; deny em worker).
 # Uso: guarda-externos.sh [exit2|agy|codex|gemini]
 formato=${1:-exit2}
 in=$(cat)
@@ -10,22 +11,50 @@ for p in python3 python; do
     command -v "$p" >/dev/null 2>&1 && "$p" -c '' 2>/dev/null && { py=$p; break; }
 done
 
+decisao_out=""
 motivo=""
-if [ -n "$py" ]; then
-    motivo=$(printf '%s' "$in" | "$py" -I -c '
-import json, os, re, sys
 
+if [ -n "$py" ]; then
+    resultado=$(printf '%s' "$in" | "$py" -I -c '
+import json, os, re, subprocess, sys, time
+
+raw_in = sys.stdin.read()
 try:
-    data = json.load(sys.stdin)
+    data = json.loads(raw_in)
 except Exception:
     sys.exit(0)
 
 if not isinstance(data, dict):
     sys.exit(0)
 
+formato = sys.argv[1]
 home = os.environ.get("HOME") or os.environ.get("USERPROFILE") or os.path.expanduser("~")
 cwd = data.get("cwd") or os.getcwd()
 config_dirs = [os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else []
+
+def out(tipo, msg):
+    print(f"{tipo}\t{msg}")
+    sys.exit(0)
+
+# --- Transcript: sessão humana confirmada vs worker (fail-closed) ---
+tp = data.get("transcript_path") or data.get("transcriptPath") or ""
+tp_text = ""
+tp_exists = False
+if isinstance(tp, str) and tp:
+    if os.path.isfile(tp):
+        tp_exists = True
+        try:
+            with open(tp, encoding="utf-8", errors="ignore") as f:
+                tp_text = f.read()
+        except OSError:
+            pass
+
+confirmado_worker = tp_exists and bool(re.search(r"--dispatch-id ctx_[0-9a-f]+", tp_text))
+tem_transcript_humano = tp_exists and not confirmado_worker
+
+# --- Fable fora do uso (vale em qualquer contexto) ---
+if re.search(r"\"model\"\s*:\s*\"[^\"]*fable|--model[= ]+[^ ]*fable", raw_in, re.I):
+    out("DENY", "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku.")
 
 def real_safe(path):
     try:
@@ -49,15 +78,16 @@ def expand_home(path, base_home):
         return os.path.join(base_home, path[2:])
     return path
 
-def resolve_path(raw):
+def resolve_abs(raw):
     s = raw.strip().strip("\"\x27")
     s = re.sub(r"^(?:\$\{?(?:HOME|USERPROFILE)\}?|%USERPROFILE%)(?=[\\/]|$)", lambda _: home, s, flags=re.I)
     s = expand_home(s, home)
     if re.match(r"^(?:/|[A-Za-z]:[/\\]|\\\\)", s):
-        abs_p = os.path.abspath(s)
-    else:
-        abs_p = os.path.abspath(os.path.join(cwd, s))
-    return norm_cmp(real_safe(abs_p))
+        return os.path.abspath(s)
+    return os.path.abspath(os.path.join(cwd, s))
+
+def resolve_path(raw):
+    return norm_cmp(real_safe(resolve_abs(raw)))
 
 protected = {
     os.path.join(home, ".agents", "agent-pool", "config.json"),
@@ -68,6 +98,7 @@ protected = {
     os.path.join(home, ".codex", "hooks.json"),
     os.path.join(home, ".codex", "config.toml"),
     os.path.join(home, ".gemini", "config", "hooks.json"),
+    os.path.join(home, ".gemini", "settings.json"),
 }
 for d in config_dirs:
     ed = expand_home(d, home)
@@ -90,16 +121,50 @@ tool_call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else 
 tc_name = str(tool_call.get("name") or "")
 tc_args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
 
-# Bulk replace via parâmetro replace_all
+# --- Bulk replace via parâmetro replace_all ---
 if tool_input.get("replace_all") is True or tc_args.get("replace_all") is True:
-    print("Bulk replace bloqueado (sed -i, perl -i, replace_all): edite uma ocorrência por vez.")
-    sys.exit(0)
+    out("DENY", "Bulk replace bloqueado (sed -i, perl -i, replace_all): edite uma ocorrência por vez.")
 
-# Edição direta de arquivo protegido
+# --- Orca ativo? (memoizado) ---
+_orca_ok = None
+def orca_no_ar():
+    global _orca_ok
+    if _orca_ok is not None:
+        return _orca_ok
+    if os.environ.get("TERM_PROGRAM") != "Orca":
+        _orca_ok = False
+        return False
+    cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+    try:
+        r = subprocess.run([cmd_orca, "status", "--json"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        _orca_ok = (r.returncode == 0)
+    except Exception:
+        _orca_ok = False
+    return _orca_ok
+
+# --- Subagentes (Claude Agent / agy invoke_subagent) ---
+SUB_ESCRITA_RE = re.compile(r"commit|implement|edit[ae]|refator|revis[aã]o|revise|review|git diff|merge|escritor|worktree da tarefa", re.I)
+if tool_name == "Agent" and orca_no_ar():
+    sub_type = str(tool_input.get("subagent_type") or "")
+    if sub_type == "Explore":
+        if not re.search(r"\"model\"\s*:\s*\"[^\"]*haiku", raw_in, re.I):
+            out("DENY", "Explore só com Haiku: repita a chamada com model: \"haiku\" (sem ele, herda o modelo da sessão).")
+    elif sub_type.startswith("auditoria-pre-subida:"):
+        out("DENY", f"Auditor e verificador da auditoria-pre-subida vão como worker do Orca (skill delegacao, passo 5): orca-libera.sh --cria ... --command \"claude --agent {sub_type} --settings ~/.claude/agents/somente-leitura.json\" e worker-start --terminal <handle>.")
+    elif sub_type not in ("claude-code-guide", "Plan") and SUB_ESCRITA_RE.search(raw_in):
+        out("DENY", "Trabalho de escrita/revisão vai como worker do Orca: skill orchestration -> orca orchestration worker-start --spec ... --agent claude --model <id> --effort <nível>. Agent tool só para consulta read-only (Explore, claude-code-guide, Plan).")
+
+if (tool_name == "invoke_subagent" or tc_name == "invoke_subagent") and orca_no_ar():
+    args_sub = tc_args if tc_name == "invoke_subagent" else tool_input
+    sub_type = str(args_sub.get("TypeName") or "")
+    if sub_type != "research" or SUB_ESCRITA_RE.search(json.dumps(args_sub, ensure_ascii=False)):
+        out("DENY", "Trabalho de escrita/revisão vai como worker do Orca (skill orchestration -> orca orchestration worker-start). Subagente só para consulta read-only (research).")
+
+# --- Arquivos editados ---
 edited = []
 if re.fullmatch(r"write_file|edit_file", tc_name, re.I) and isinstance(tc_args.get("Path"), str):
     edited.append(tc_args["Path"])
-if re.fullmatch(r"Edit|Write|NotebookEdit|write_file|edit_file", tool_name, re.I):
+if re.fullmatch(r"Edit|Write|NotebookEdit|write_file|edit_file|replace", tool_name, re.I):
     for k in ("file_path", "notebook_path", "Path", "path"):
         v = tool_input.get(k)
         if isinstance(v, str) and v:
@@ -112,10 +177,97 @@ if re.fullmatch(r"(?:functions\.)?apply_patch", tool_name, re.I):
 
 for p in edited:
     if is_protected(p):
-        print(f"Alteração bloqueada em arquivo protegido ({p}): permissões, hooks e configuração do agent-pool só podem ser alterados pelo usuário.")
-        sys.exit(0)
+        out("DENY", f"Alteração bloqueada em arquivo protegido ({p}): permissões, hooks e configuração do agent-pool só podem ser alterados pelo usuário.")
 
-# Comando shell
+def git_root(arquivo):
+    d = os.path.dirname(resolve_abs(arquivo))
+    while d and not os.path.isdir(d) and d != os.path.dirname(d):
+        d = os.path.dirname(d)
+    if not d or not os.path.isdir(d):
+        return None
+    try:
+        r = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=3)
+        if r.returncode == 0:
+            return r.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+def eh_producao(rel):
+    r = rel.replace("\\", "/").lstrip("./")
+    low = r.lower()
+    if any(low.startswith(p) for p in ("test/", "tests/", "docs/", "doc/", "wiki/")):
+        return False
+    if any(s in low for s in ("/test/", "/tests/")):
+        return False
+    if low.endswith((".md", ".txt")) or ".test." in low or ".spec." in low or r.endswith("Test.php"):
+        return False
+    return True
+
+# --- Faixa rápida (>3 arquivos de produção em sessão coordenadora no Orca) ---
+if edited and not confirmado_worker and orca_no_ar():
+    for arq in edited:
+        raiz = git_root(arq)
+        if not raiz:
+            continue
+        abs_arq = real_safe(resolve_abs(arq))
+        raiz_real = real_safe(raiz)
+        try:
+            rel = os.path.relpath(abs_arq, raiz_real).replace("\\", "/")
+        except ValueError:
+            continue
+        if rel.startswith("..") or not eh_producao(rel):
+            continue
+        try:
+            st = subprocess.run(["git", "-C", raiz, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=3)
+            if st.returncode == 0:
+                prod = set()
+                for line in st.stdout.splitlines():
+                    if len(line) < 4:
+                        continue
+                    path_part = line[3:].strip()
+                    if " -> " in path_part:
+                        path_part = path_part.split(" -> ", 1)[1].strip()
+                    path_part = path_part.strip("\"")
+                    if path_part and eh_producao(path_part):
+                        prod.add(path_part)
+                if rel not in prod and len(prod) >= 3:
+                    out("DENY", "Fora da faixa rápida (>3 arquivos de produção) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao).")
+        except Exception:
+            pass
+
+# --- Guia Laravel (.php em projeto Laravel exige laravel-best-practices e guia de arquitetura) ---
+if tp_exists:
+    for arq in edited:
+        if not arq.lower().endswith(".php"):
+            continue
+        raiz = git_root(arq)
+        if not raiz:
+            continue
+        comp = os.path.join(raiz, "composer.json")
+        if not os.path.isfile(comp):
+            continue
+        try:
+            if "\"laravel/framework\"" not in open(comp, encoding="utf-8", errors="ignore").read():
+                continue
+        except OSError:
+            continue
+        faltando = []
+        if not re.search(r"\"skill\"\s*:\s*\"([^\":]*:)?laravel-best-practices\"|laravel-best-practices[/\\]+SKILL\.md", tp_text):
+            faltando.append("invocar o skill laravel-best-practices")
+        guia = None
+        for g in ("wiki/arquitetura", "docs/arquitetura", "doc/arquitetura", "wiki/architecture", "docs/architecture", "doc/architecture"):
+            if os.path.isdir(os.path.join(raiz, g)):
+                guia = g
+                break
+        if guia:
+            pad = guia.replace("/", r"[/\\]+")
+            if not re.search(pad + r"[/\\]+", tp_text):
+                faltando.append(f"ler o guia de arquitetura {guia}/ (índice e a página do assunto)")
+        if faltando:
+            out("DENY", "Antes de editar PHP neste projeto: " + " e ".join(faltando) + ". Siga também o CLAUDE.md do projeto (guidelines do Laravel Boost) e os skills de .claude/skills e .ai/skills que tocarem a tarefa.")
+
+# --- Comando shell ---
 raw_cmd = None
 if tc_name == "run_command":
     raw_cmd = tc_args.get("CommandLine")
@@ -138,25 +290,27 @@ else:
     sys.exit(0)
 
 if re.search(r"(^|[^A-Za-z0-9_-])(sed|perl)\s+(-[A-Za-z0-9]*\s+)*-[A-Za-z0-9]*i", cmd):
-    print("Bulk replace bloqueado (sed -i, perl -i, replace_all): edite uma ocorrência por vez.")
-    sys.exit(0)
+    out("DENY", "Bulk replace bloqueado (sed -i, perl -i, replace_all): edite uma ocorrência por vez.")
+
+if re.search(r"--model[= ]+[^ ]*fable", cmd, re.I):
+    out("DENY", "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku.")
 
 def strip_heredoc_bodies(text):
-    out = []
+    out_l = []
     delim = None
     for line in text.replace("\r\n", "\n").split("\n"):
         if delim is not None:
             if line.strip() == delim:
                 delim = None
             continue
-        out.append(line)
+        out_l.append(line)
         m = re.search(r"\b(?:cat|tee)\b[^<\n]*<<-?\s*([\"\x27])(\w+)\1", line)
         if m and "|" not in line[m.end():]:
             delim = m.group(2)
-    return "\n".join(out)
+    return "\n".join(out_l)
 
 def split_segments(s):
-    out, cur, quote, subst, i, n = [], [], "", 0, 0, len(s)
+    out_s, cur, quote, subst, i, n = [], [], "", 0, 0, len(s)
     while i < n:
         c = s[i]
         if quote:
@@ -172,15 +326,15 @@ def split_segments(s):
             subst -= 1; cur.append(c)
         elif subst == 0 and c in ";\n\r&|" and not (c == "&" and ((i > 0 and s[i - 1] == ">") or (i + 1 < n and s[i + 1] == ">"))):
             if c in "&|" and i + 1 < n and s[i + 1] == c: i += 1
-            out.append("".join(cur).strip()); cur = []
+            out_s.append("".join(cur).strip()); cur = []
         else:
             cur.append(c)
         i += 1
-    out.append("".join(cur).strip())
-    return out
+    out_s.append("".join(cur).strip())
+    return out_s
 
 def words(s):
-    out, cur, quote, opened, i, n = [], [], "", False, 0, len(s)
+    out_w, cur, quote, opened, i, n = [], [], "", False, 0, len(s)
     while i < n:
         c = s[i]
         if quote:
@@ -191,12 +345,12 @@ def words(s):
         elif c in ("\"", "\x27"):
             quote = c; opened = True
         elif c.isspace():
-            if cur or opened: out.append("".join(cur))
+            if cur or opened: out_w.append("".join(cur))
             cur = []; opened = False
         else: cur.append(c)
         i += 1
-    if cur or opened: out.append("".join(cur))
-    return out
+    if cur or opened: out_w.append("".join(cur))
+    return out_w
 
 def substitutions(s):
     no_sq = re.sub(r"\x27[^\x27]*\x27", "\x27\x27", s)
@@ -218,7 +372,7 @@ def clean_command(seg):
     return toks
 
 def redirect_targets(s):
-    out, quote, i, n = [], "", 0, len(s)
+    out_r, quote, i, n = [], "", 0, len(s)
     while i < n:
         c = s[i]
         if quote:
@@ -243,10 +397,10 @@ def redirect_targets(s):
                 elif ch in ";|&<>" or ch.isspace(): break
                 else: tok.append(ch)
                 j += 1
-            if tok: out.append("".join(tok))
+            if tok: out_r.append("".join(tok))
             i = j; continue
         i += 1
-    return out
+    return out_r
 
 MUTATORS = {
     "rm", "unlink", "shred", "truncate", "chmod", "chown", "touch", "install", "tee", "ln", "dd",
@@ -292,43 +446,122 @@ def writes_protected(seg, toks, exe):
     if INTERPRETERS.match(exe) and INLINE_WRITE.search(seg) and any(is_protected(a) for a in inline_candidates(seg)): return True
     return False
 
+def check_sql_remoto(seg):
+    up = seg.upper()
+    s = r"(?:^|[^A-Z0-9_])"
+    e = r"(?:[^A-Z0-9_]|$)"
+    if not re.search(s + r"(?:MYSQL|MARIADB|PSQL|SQLITE3)" + e, up):
+        return None
+    if re.search(s + r"(?:ALTER|DROP|TRUNCATE|RENAME|CREATE)\s+[A-Z]", up):
+        return "SQL remoto bloqueado: DDL avulso não roda em servidor (no MySQL faz commit implícito, a transação não protege). Schema muda por migration, pelo fluxo normal."
+    if re.search(r"<\s*[^\s<\x27\"]+\.SQL|(?:SOURCE|\\.)\s+[^\s]+\.SQL|CAT\s[^|;&]*\.SQL[^|;&]*\||PSQL[^;&|]*\s(?:-F|--FILE)(?:\s|=|$)", up):
+        return "SQL remoto bloqueado: SQL vindo de arquivo não é verificável. Escreva o SQL no próprio comando, em transação."
+    if not re.search(s + r"(?:UPDATE|DELETE|INSERT|REPLACE|MERGE)\s", up):
+        return None
+    ensaio = "START TRANSACTION; <alteração>; <SELECT de conferência, ex.: ROW_COUNT() ou RETURNING>; ROLLBACK; — confira o resultado e rode o mesmo comando trocando ROLLBACK por COMMIT"
+    if not re.search(s + r"(?:START\s+TRANSACTION|BEGIN)" + e, up):
+        return f"SQL remoto bloqueado: alteração fora de transação. Ensaie primeiro: {ensaio}."
+    norm_sql = re.sub(r"\s+", " ", up.replace("COMMIT", "ROLLBACK"))
+    try:
+        ck = subprocess.run(["cksum"], input=norm_sql.encode("utf-8"), capture_output=True, timeout=2)
+        chave = ck.stdout.decode("utf-8", "ignore").split()[0] if ck.returncode == 0 else str(abs(hash(norm_sql)))
+    except Exception:
+        chave = str(abs(hash(norm_sql)))
+    dir_ensaio = os.path.join(home, ".cache", "sql-ensaio")
+    arq_ensaio = os.path.join(dir_ensaio, chave)
+    if re.search(s + r"COMMIT" + e, up):
+        if os.path.isfile(arq_ensaio) and (time.time() - os.stat(arq_ensaio).st_mtime) < 1800:
+            try: os.remove(arq_ensaio)
+            except OSError: pass
+            return None
+        return f"SQL remoto bloqueado: COMMIT sem ensaio do mesmo SQL nos últimos 30 min. Rode antes: {ensaio}."
+    if not re.search(s + r"ROLLBACK" + e, up):
+        return f"SQL remoto bloqueado: transação sem fechamento. Use: {ensaio}."
+    try:
+        os.makedirs(dir_ensaio, exist_ok=True)
+        open(arq_ensaio, "a").close()
+        os.utime(arq_ensaio, None)
+    except OSError:
+        pass
+    return None
+
+def is_remote_action(seg, toks, exe):
+    if exe in ("ssh", "scp", "rsync", "sftp", "forge") or exe.startswith("forge-"):
+        return True
+    if exe in ("curl", "invoke-restmethod", "irm") and "forge.laravel.com" in seg.lower():
+        return True
+    if "forge.laravel.com/api" in seg.lower():
+        return True
+    if exe == "git":
+        i = 1
+        while i < len(toks):
+            a = toks[i]
+            if a in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+                i += 2; continue
+            if a.startswith("-"):
+                i += 1; continue
+            return a == "push"
+    if exe == "gh":
+        args = [a for a in toks[1:] if not a.startswith("-")]
+        return len(args) >= 2 and args[0] == "pr" and args[1] in ("create", "edit", "merge", "close", "comment", "review")
+    return False
+
+needs_remote = False
+
 def inspect(text):
+    global needs_remote
     for seg in split_segments(text):
         for sub in substitutions(seg):
-            r = inspect(sub)
-            if r: return r
+            inspect(sub)
         toks = clean_command(seg)
         if not toks: continue
         exe = exe_base(toks[0])
         if exe == "agent-pool" and len(toks) >= 3 and toks[1] == "config" and toks[2] == "set":
-            return "Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel \"Agent Pool\" no Orca ou manualmente no terminal."
+            out("DENY", "Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel \"Agent Pool\" no Orca ou manualmente no terminal.")
         if writes_protected(seg, toks, exe):
-            return f"Alteração bloqueada em arquivo protegido ({seg}): permissões, hooks e configuração do agent-pool só podem ser alterados pelo usuário."
+            out("DENY", f"Alteração bloqueada em arquivo protegido ({seg}): permissões, hooks e configuração do agent-pool só podem ser alterados pelo usuário.")
         if SEARCH_CMDS.match(exe):
             continue
+        if exe in ("claude", "claude-team", "agy") and re.search(r"(?:^|\s)(?:-p|--print|--prompt)(?:\s|$)", seg) and "/usage" not in seg:
+            if orca_no_ar():
+                out("DENY", "Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta.")
+        if exe in ("ssh", "forge") or exe.startswith("forge-"):
+            sql_err = check_sql_remoto(seg)
+            if sql_err:
+                out("DENY", sql_err)
         if SHELLS.match(exe):
             for idx in range(1, len(toks) - 1):
                 if re.fullmatch(r"-(?:l?c|command)", toks[idx], re.I):
-                    r = inspect(toks[idx + 1])
-                    if r: return r
+                    inspect(toks[idx + 1])
                     break
             continue
-        if exe in ("ssh", "scp", "rsync", "sftp", "forge") or exe.startswith("forge-") or "forge.laravel.com/api" in seg:
-            return "Comando remoto bloqueado neste agente: ação em servidor só na sessão principal, com aprovação do usuário por comando."
-    return ""
+        if is_remote_action(seg, toks, exe):
+            needs_remote = True
 
-msg = inspect(strip_heredoc_bodies(cmd))
-if msg:
-    print(msg)
-')
+inspect(strip_heredoc_bodies(cmd))
+
+if needs_remote:
+    if tem_transcript_humano and formato in ("agy", "codex"):
+        out("ASK", "Ação remota exige aprovação expressa do usuário antes de executar.")
+    out("DENY", "Comando remoto bloqueado neste agente: ação em servidor ou push/PR só na sessão principal, com aprovação do usuário por comando.")
+' "$formato")
+    decisao_out=${resultado%%$'\t'*}
+    motivo=${resultado#*$'\t'}
+    [ -n "$resultado" ] || { decisao_out=""; motivo=""; }
 else
-    if printf '%s' "$in" | grep -qE '(^|["'"'"';&|(]|\\n)[[:space:]]*([[:alnum:]_]+=[^[:space:]]*[[:space:]]+)*(ssh|scp|rsync|sftp|forge(-[[:alnum:]_.]+)?)([[:space:]]|\.exe|")' \
+    if printf '%s' "$in" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
+        decisao_out="DENY"
+        motivo="Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku."
+    elif printf '%s' "$in" | grep -qE '(^|["'"'"';&|(]|\\n)[[:space:]]*([[:alnum:]_]+=[^[:space:]]*[[:space:]]+)*(ssh|scp|rsync|sftp|forge(-[[:alnum:]_.]+)?)([[:space:]]|\.exe|")' \
         || printf '%s' "$in" | grep -qE 'forge\.laravel\.com/api'; then
+        decisao_out="DENY"
         motivo="Comando remoto bloqueado neste agente: ação em servidor só na sessão principal, com aprovação do usuário por comando."
     elif printf '%s' "$in" | grep -qE '"replace_all"[[:space:]]*:[[:space:]]*true' \
         || printf '%s' "$in" | grep -qE '(^|[^[:alnum:]_-])(sed|perl)[[:space:]]+(-[[:alnum:]]*[[:space:]]+)*-[[:alnum:]]*i'; then
+        decisao_out="DENY"
         motivo="Bulk replace bloqueado (sed -i, perl -i, replace_all): edite uma ocorrência por vez."
     elif printf '%s' "$in" | grep -qE 'agent-pool(\.cmd)?[[:space:]]+config[[:space:]]+set\b'; then
+        decisao_out="DENY"
         motivo="Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel Agent Pool no Orca ou manualmente."
     fi
 fi
@@ -336,7 +569,9 @@ fi
 motivo_json=$(printf '%s' "$motivo" | sed 's/\\/\\\\/g; s/"/\\"/g')
 
 if [ "$formato" = agy ]; then
-    if [ -n "$motivo" ]; then
+    if [ "$decisao_out" = "ASK" ]; then
+        printf '{"decision":"force_ask","reason":"%s"}\n' "$motivo_json"
+    elif [ -n "$motivo" ]; then
         printf '{"decision":"deny","reason":"%s"}\n' "$motivo_json"
     else
         printf '{"decision":"allow"}\n'
@@ -348,7 +583,11 @@ if [ "$formato" = gemini ]; then
     exit 0
 fi
 if [ "$formato" = codex ]; then
-    [ -n "$motivo" ] && printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$motivo_json"
+    if [ "$decisao_out" = "ASK" ]; then
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$motivo_json"
+    elif [ -n "$motivo" ]; then
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$motivo_json"
+    fi
     exit 0
 fi
 if [ -n "$motivo" ]; then

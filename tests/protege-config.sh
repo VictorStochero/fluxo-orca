@@ -33,6 +33,7 @@ for alvo in \
     "$HOME/.codex/hooks.json" \
     "$HOME/.codex/config.toml" \
     "$HOME/.gemini/config/hooks.json" \
+    "$HOME/.gemini/settings.json" \
     "~/.claude/settings.json"
 do
     payload=$(printf '{"tool_name":"Edit","cwd":"%s","tool_input":{"file_path":"%s"}}' "$HOME/repo" "$alvo")
@@ -139,6 +140,15 @@ do
     out=$(run_hook "$payload" 2>/dev/null)
     igual "Livre sem ask (rc 0): $cmd" 0 $?
     igual "Livre sem ask (stdout vazio): $cmd" '' "$out"
+done
+
+# 6. Worker do Orca (transcript_path com --dispatch-id) -> bloqueio duro (exit 2) para remoto/push
+tp_worker="$tmp/tp_worker.jsonl"
+echo '--dispatch-id ctx_123abc' > "$tp_worker"
+for cmd in 'ssh host ls' 'git push origin main' 'gh pr create --title x --body y'; do
+    payload=$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"transcript_path":sys.argv[2],"tool_input":{"command":sys.argv[3]}}))' "$HOME/repo" "$tp_worker" "$cmd")
+    run_hook "$payload" >/dev/null 2>&1
+    igual "Worker bloqueia remoto duro (rc 2): $cmd" 2 $?
 done
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

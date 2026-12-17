@@ -78,6 +78,7 @@ protected = {
     os.path.join(home, ".codex", "hooks.json"),
     os.path.join(home, ".codex", "config.toml"),
     os.path.join(home, ".gemini", "config", "hooks.json"),
+    os.path.join(home, ".gemini", "settings.json"),
 }
 for d in config_dirs:
     ed = expand_home(d, home)
@@ -384,7 +385,17 @@ def inspect(text):
 
 inspect(strip_heredoc_bodies(cmd))
 
+tp = data.get("transcript_path") or ""
+is_worker = False
+if isinstance(tp, str) and tp and os.path.isfile(tp):
+    try:
+        is_worker = bool(re.search(r"--dispatch-id ctx_[0-9a-f]+", open(tp, encoding="utf-8", errors="ignore").read()))
+    except OSError:
+        pass
+
 if needs_ask:
+    if is_worker:
+        block("Comando remoto bloqueado em worker do Orca: ação em servidor ou push/PR só na sessão principal, após auditoria e aprovação do usuário.")
     print(json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
