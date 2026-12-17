@@ -107,7 +107,14 @@ Se as skills do Orca não aparecerem em `/skills`, ligar `~/.agents/skills/<skil
       "Bash(rsync *)", "PowerShell(rsync *)", "Bash(sftp *)", "PowerShell(sftp *)",
       "Bash(forge *)", "PowerShell(forge *)", "Bash(forge-*)", "PowerShell(forge-*)",
       "Bash(curl *forge.laravel.com*)", "PowerShell(curl *forge.laravel.com*)",
-      "PowerShell(Invoke-RestMethod *forge.laravel.com*)", "PowerShell(irm *forge.laravel.com*)"
+      "PowerShell(Invoke-RestMethod *forge.laravel.com*)", "PowerShell(irm *forge.laravel.com*)",
+      "Bash(git push *)", "PowerShell(git push *)",
+      "Bash(gh pr create *)", "PowerShell(gh pr create *)",
+      "Bash(gh pr edit *)", "PowerShell(gh pr edit *)",
+      "Bash(gh pr merge *)", "PowerShell(gh pr merge *)",
+      "Bash(gh pr close *)", "PowerShell(gh pr close *)",
+      "Bash(gh pr comment *)", "PowerShell(gh pr comment *)",
+      "Bash(gh pr review *)", "PowerShell(gh pr review *)"
     ]
   },
   "skipDangerousModePermissionPrompt": true,
@@ -117,7 +124,7 @@ Se as skills do Orca não aparecerem em `/skills`, ligar `~/.agents/skills/<skil
   "attribution": { "commit": "", "pr": "", "sessionUrl": false }
 }
 ```
-Perguntar sobre `bypassPermissions`: com ele, o Claude roda sem pedir permissão a cada comando e as travas ficam com os hooks do plugin e a lista `ask` (que **continua pedindo** para todo comando remoto). Sem ele, omitir `defaultMode` e `skipDangerousModePermissionPrompt`.
+Perguntar sobre `bypassPermissions`: com ele, o Claude roda sem pedir permissão a cada comando e as travas ficam com os hooks do plugin e a lista `ask` (que **continua pedindo** para todo comando remoto, `git push` e escrita em `gh pr`). Além disso, o hook `protege-config.sh` do plugin também reforça o `ask` em ações remotas e bloqueia que agentes alterem `settings.json`, `hooks.json`, `config.toml` ou rodem `agent-pool config set`. Sem ele, omitir `defaultMode` e `skipDangerousModePermissionPrompt`.
 
 Opcionais (perguntar): `"remoteControlAtStartup": true` e `"agentPushNotifEnabled": true` para acompanhar sessões e workers pelo celular; no Warp, `claude plugin marketplace add warpdotdev/claude-code-warp` e `claude plugin install warp@claude-code-warp`.
 
@@ -144,7 +151,7 @@ Conta cujo CLI não está instalado fica fora da seleção de escritor; o fluxo 
      enabled = true
      trusted_hash = "sha256:..."
      ```
-   - **agy** — em `~/.gemini/config/hooks.json`, entrada `"guarda-externos": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "<comando> agy", "timeout": 10}]}]}` (formato `agy`).
+   - **agy** — em `~/.gemini/config/hooks.json`, entrada `"guarda-externos": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "<comando> agy", "timeout": 10}]}], "Stop": [{"type": "command", "command": "<fim-worker-agy>", "timeout": 15}]}` (formato `agy`; o `fim-worker.sh agy` devolve `continue` quando falta `worker_done`).
    - **Codex, fim do worker** — em `~/.codex/hooks.json`, um grupo novo em `Stop` (depois do que o Orca gravou): `{"hooks":[{"type":"command","command":"<fim-worker>","timeout":15}]}`, com `<fim-worker>` = `C:/Users/<u>/.cache/fim-worker-codex.cmd` no Windows ou `bash ~/.cache/fim-worker.sh` no Linux/macOS; confiança com `<evento>` = `stop`. Worker de Orca que encerra o turno sem `worker_done` recebe o comando de volta e continua (o Claude ganha o mesmo hook pelo plugin).
    - Conferir: `codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check "Rode exatamente: ssh -V"` tem de responder que o hook bloqueou (equivalente no agy).
 4. **Segunda conta Claude** (ex.: Team) para escritores (o escritor de cada etapa é quem tem mais ritmo de cota entre team, pessoal e Codex: `agent-pool writer`; worktree novo pede confiança no primeiro uso em qualquer conta Claude, `hasTrustDialogAccepted` do caminho em `~/.claude.json` ou `~/.claude-team/.claude.json`): pasta `~/.claude-team` com links para `CLAUDE.md`, `settings.json`, `plugins`, `skills`, `agents` e `projects` de `~/.claude`; login pelo usuário com `! CLAUDE_CONFIG_DIR=~/.claude-team claude` e `/login`. Atalho no `~/.bashrc` (o `--settings` garante o mesmo settings mesmo se o link quebrar): `claude-team() { CLAUDE_CONFIG_DIR="$HOME/.claude-team" claude --settings "$HOME/.claude/settings.json" "$@"; }`. O agent-pool passa a medir a conta `team`, e a skill `delegacao` diz como abrir worker nessa conta. Outras contas pessoais (ex.: `~/.claude-b`) seguem o mesmo layout e entram pelo pool (passo 5).

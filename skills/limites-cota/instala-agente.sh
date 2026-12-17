@@ -139,6 +139,11 @@ instala_fim() {
             cfg_hook "$arq" hooks.Stop "{\"hooks\":[{\"type\":\"command\",\"command\":\"$cmd\",\"timeout\":15}]}"
             passo "$HOOK_ESTADO" "fim de turno (Stop) em $arq"
             confia_codex stop "$HOOK_N" "$cmd" 15 ;;
+        antigravity)
+            arq="$HOME/.gemini/config/hooks.json"; cmd=$(comando_hook fim-worker-agy fim-worker.sh agy)
+            r=$(py hook-flat "$arq" guarda-externos.Stop "{\"type\":\"command\",\"command\":\"$cmd\",\"timeout\":15}" $DRY) || exit 1
+            HOOK_ESTADO=${r%% *}
+            passo "$HOOK_ESTADO" "fim de turno (Stop) em $arq" ;;
         gemini)
             arq="$HOME/.gemini/settings.json"; cmd=$(comando_hook fim-worker-gemini fim-worker.sh gemini)
             cfg_hook "$arq" hooks.AfterAgent "{\"hooks\":[{\"type\":\"command\",\"command\":\"$cmd\",\"name\":\"fluxo-fim-worker\",\"timeout\":15000}]}"

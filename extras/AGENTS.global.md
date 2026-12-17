@@ -34,6 +34,7 @@ Skills em `~/.agents/skills` ou no diretório de skills do agente (cópia das sk
 
 ## Proibido
 - **Comando remoto** (`ssh`, `scp`, `rsync`, `sftp`, `forge`, `forge-<conta>`, API `forge.laravel.com/api`) — bloqueado por hook (`guarda-externos.sh`). Precisa de servidor → `ask` ao coordenador; a ação roda na sessão principal com aprovação do usuário por comando.
+- **Alterar configurações de segurança e pool** (`~/.agents/agent-pool/config.json`, `~/.agents/bin/agent-pool*`, `~/.claude*/settings*.json`, `~/.codex/hooks.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `agent-pool config set`) — bloqueado por hook; ajustes só pelo usuário no painel Agent Pool do Orca ou manualmente.
 - **Atribuição a IA** em commit ou PR (`Co-Authored-By`, "Generated with…", rodapés de sessão).
 - **Bulk replace** (`sed -i`, `perl -i`, regex em vários arquivos, replace_all) — bloqueado por hook. Cada substituição é uma edição única e contextualizada.
 - **Comando em background** e merge.

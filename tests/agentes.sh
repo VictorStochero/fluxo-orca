@@ -34,10 +34,24 @@ for c in 'forge-x deploy' 'forge-x.bat deploy' 'HOME=/tmp/x forge deploy' 'curl 
     printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null
     igual "exit2: bloqueia $c" 2 $?
 done
+contem 'exit2: bloqueia forge.laravel.com/api' 2 "$(printf '{"tool_name":"Bash","tool_input":{"command":"curl -X PUT https://forge.laravel.com/api/x"}}' | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null; echo $?)"
 for c in 'ls forge-notas' 'git commit -m \"forge\"' 'grep forge arquivo'; do
     printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$HOME/.cache/guarda-externos.sh" exit2 2>/dev/null
     igual "exit2: libera $c" 0 $?
 done
+
+# --- agy: decision allow quando permitido, deny para remoto, config set e write_file protegido ---
+mkdir -p "$HOME/.claude" "$HOME/.agents/agent-pool"
+saida_agy_ok=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+igual 'agy: comando comum devolve allow (nunca ask)' '{"decision":"allow"}' "$saida_agy_ok"
+saida_agy_ssh=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ssh -V"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: ssh devolve deny' '"decision":"deny"' "$saida_agy_ssh"
+saida_agy_set=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"~/.agents/bin/agent-pool config set pool.teto=0"}}}' | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: config set devolve deny' '"decision":"deny"' "$saida_agy_set"
+saida_agy_edit=$(printf '{"toolCall":{"name":"write_file","args":{"Path":"%s"}}}' "$HOME/.claude/settings.json" | bash "$HOME/.cache/guarda-externos.sh" agy)
+contem 'agy: write_file em settings.json devolve deny' '"decision":"deny"' "$saida_agy_edit"
+saida_codex_set=$(printf '{"tool_name":"exec_command","tool_input":{"cmd":"agent-pool config set pool.teto=0"}}' | bash "$HOME/.cache/guarda-externos.sh" codex)
+contem 'codex: config set devolve permissionDecision deny' '"permissionDecision":"deny"' "$saida_codex_set"
 
 # --- plugin do opencode: mesmo guarda, via tool.execute.before ---
 if command -v node >/dev/null 2>&1; then
@@ -74,6 +88,10 @@ entrada=$(printf '{"transcript_path":"%s"}' "$tmp/transcript.txt")
 fim() { printf '%s' "$entrada" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" "$@"; }
 contem 'fim-worker: padrão bloqueia com block' '"decision":"block"' "$(fim)"
 contem 'fim-worker: gemini usa deny' '"decision":"deny"' "$(fim gemini)"
+entrada_agy=$(printf '{"transcriptPath":"%s","continuationActive":false}' "$tmp/transcript.txt")
+contem 'fim-worker: agy usa continue com transcriptPath' '"decision":"continue"' "$(printf '%s' "$entrada_agy" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
+entrada_agy_cont=$(printf '{"transcriptPath":"%s","continuationActive":true}' "$tmp/transcript.txt")
+igual 'fim-worker: agy com continuationActive=true sai vazio' '' "$(printf '%s' "$entrada_agy_cont" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
 
 # --- instala-agente.sh ---
 inst() { bash "$raiz/skills/limites-cota/instala-agente.sh" "$@" 2>&1; }
@@ -170,10 +188,11 @@ igual 'atalho: sem a raiz falha' 1 "$rc"
 contem 'atalho: sem a raiz explica' 'raiz do fluxo-orca desconhecida' "$saida"
 CLAUDE_PLUGIN_ROOT="$raiz" bash "$raiz/hooks/instala-scripts.sh"
 
-# Agy: trava no hooks.json do Antigravity, skills no diretório dele.
+# Agy: trava e Stop no hooks.json do Antigravity, skills no diretório dele.
 mkdir -p "$HOME/.gemini/config"
 inst antigravity --aplicar >/dev/null
 igual 'agy: matcher *' '*' "$(ha_json "$HOME/.gemini/config/hooks.json" 'd["guarda-externos"]["PreToolUse"][0]["matcher"]')"
+contem 'agy: fim-worker em Stop (formato flat)' 'fim-worker' "$(ha_json "$HOME/.gemini/config/hooks.json" 'd["guarda-externos"]["Stop"][0]["command"]')"
 [ -f "$HOME/.gemini/config/skills/fila-testes/SKILL.md" ] && ok 'agy: skills no diretório do agente' || ruim 'agy: skills fora do diretório do agente'
 sem_mudanca antigravity antigravity
 
