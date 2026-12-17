@@ -20,6 +20,8 @@ if [ "$tool" = "Agent" ]; then
             echo "Explore só com Haiku: repita a chamada com model: \"haiku\" (sem ele, herda o modelo da sessão)." >&2
             exit 2 ;;
         claude-code-guide|Plan) exit 0 ;;
+        # Escritor nativo: tarefa de uma frente no worktree da sessão, sem worker (skill delegacao, "Escritor nativo").
+        fluxo-orca:escritor) exit 0 ;;
         auditoria-pre-subida:*) motivo="Auditor e verificador da auditoria-pre-subida vão como worker do Orca (skill delegacao, passo 5): orca-libera.sh --cria ... --command \"claude --agent $tipo --settings ~/.claude/agents/somente-leitura.json\" e worker-start --terminal <handle>." ;;
     esac
     if [ -z "$motivo" ] && printf '%s' "$in" | grep -qiE 'commit|implement|edit[ae]|refator|revis[aã]o|revise|review|git diff|merge|escritor|worktree da tarefa'; then
@@ -28,6 +30,8 @@ if [ "$tool" = "Agent" ]; then
 elif [ "$tool" = "Edit" ] || [ "$tool" = "Write" ]; then
     # Faixa rápida (só em sessão coordenadora dentro do Orca): até 3 arquivos de produção.
     [ "${TERM_PROGRAM:-}" = "Orca" ] || exit 0
+    # Edição feita pelo subagente escritor não conta na faixa rápida do coordenador.
+    printf '%s' "$in" | grep -qE '"agent_type"[[:space:]]*:[[:space:]]*"(fluxo-orca:)?escritor"' && exit 0
     orca_cmd=${ORCA_CLI_COMMAND:-orca}
     "$orca_cmd" status --json >/dev/null 2>&1 || exit 0
     py=""
