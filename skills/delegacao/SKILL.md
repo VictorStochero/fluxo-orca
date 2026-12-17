@@ -42,7 +42,7 @@ bash ~/.cache/orca-tela.sh <handle> [N]         # tela do terminal do worker, se
 | Implementação: escritor (código, testes, build, browser) | `claude` | Sonnet 5.5 / `medium` (nunca `low`); `high` em migration, segurança ou regra de negócio ambígua |
 | Implementação em paralelo (se o Codex estiver instalado): escritor das frentes independentes da mesma onda | `codex` | o modelo "workhorse" de código do Codex (par do Sonnet; hoje `gpt-6.1-sol`) / `medium` — nunca o topo de linha (`gpt-6-astra`) para escrita |
 | Levantamento, censo, contagem, mapear uso (consulta read-only) | Agent tool `Explore` com `model: haiku` (imposto pelo `despacho-orca.sh`: o Explore nativo herda o modelo da sessão) | Haiku 5.5 / `medium` |
-| Plano e consulta com julgamento (read-only) | Agent tool `Plan` / `general-purpose` | Sonnet 5.5, por `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` nas settings de cada conta (sem ele o subagente herda o Opus da sessão) |
+| Plano e consulta com julgamento (read-only) | Agent tool `Plan` / `general-purpose` | Sonnet 5.5, por `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` nas settings de cada conta (sem ele o subagente herda o modelo da sessão) |
 | Mecânico conferível (fixtures, edição com `old_string` literal, mover por mapa) | `claude` | Haiku 5.5 / `low` |
 | Segunda opinião (read-only): revisão adversarial complementar, contraprova de diagnóstico | Conta escolhida por `~/.agents/bin/agent-pool second --family <família do escritor>` | O `modelo` da conta que o `second` devolver (outra família, maior folga, teto próprio de 60%) |
 

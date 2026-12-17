@@ -14,7 +14,7 @@ tool=$(printf '%s' "$in" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"
 if [ "$tool" = "Agent" ]; then
     tipo=$(printf '%s' "$in" | grep -oE '"subagent_type"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
     case "$tipo" in
-        # O Explore nativo vem com model "inherit" (herda o Opus da sessão) e ignora CLAUDE_CODE_SUBAGENT_MODEL.
+        # O Explore nativo vem com model "inherit" (herda o modelo da sessão) e ignora CLAUDE_CODE_SUBAGENT_MODEL.
         Explore)
             printf '%s' "$in" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*haiku' && exit 0
             echo "Explore só com Haiku: repita a chamada com model: \"haiku\" (sem ele, herda o modelo da sessão)." >&2
