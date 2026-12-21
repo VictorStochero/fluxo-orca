@@ -96,15 +96,17 @@ texto_caso() { # esperado descrição texto-do-dono
 texto_caso BLOQ 'task-notification citando faixa rápida' $'<task-notification>\n<result>a skill delegacao diz que faixa rápida é até 3 arquivos</result>\n</task-notification>'
 texto_caso BLOQ 'task-notification sem fechamento' '<task-notification> resultado: faixa rápida'
 texto_caso BLOQ 'saída de comando local citando faixa rápida' '<local-command-stdout>faixa rápida</local-command-stdout>'
-texto_caso BLOQ 'negação: não use faixa rápida' 'não use faixa rápida, despache worker'
-texto_caso BLOQ 'negação: sem faixa rápida' 'faça a tarefa X sem faixa rápida'
-texto_caso BLOQ 'negação: nada de faixa rápida' 'nada de faixa rápida aqui'
-texto_caso BLOQ 'negação: nunca vá de faixa rápida' 'nunca vá de faixa rápida nisso'
-texto_caso BLOQ 'negação: evite a faixa rápida' 'evite a faixa rápida'
-texto_caso BLOQ 'negação: nao quero que você use faixa rapida' 'nao quero que você use faixa rapida'
-texto_caso LIVRE 'pedido: faça na faixa rápida' 'faça na faixa rápida'
-texto_caso LIVRE 'pedido: pode ir de faixa rapida' 'pode ir de faixa rapida'
-texto_caso LIVRE 'pedido depois de outra frase negativa' 'não precisa de board. Faça na faixa rápida'
+# Pedido = trecho (entre , . ; ! e quebra de linha) com "faixa rápida" e sem nenhuma negação.
+for c in 'faça na faixa rápida' 'pode ir de faixa rapida' 'vai de faixa rápida, não precisa de board' 'não precisa de board, faça na faixa rápida' \
+    'não precisa de board. Faça na faixa rápida' 'sem board; faixa rápida' $'não abra PR\nfaixa rápida'; do
+    texto_caso LIVRE "pedido: $c" "$c"
+done
+for c in 'não use faixa rápida' 'nao quero que você use faixa rapida' 'sem faixa rápida' 'nada de faixa rápida aqui' 'nunca vá de faixa rápida nisso' \
+    'evite a faixa rápida' 'melhor evitar faixa rápida' 'jamais faixa rápida nessa tarefa' 'faixa rápida não, use worker' 'Faixa rápida: não' 'faixa rápida? não' \
+    'faixa rápida não agora' 'faixa rápida nunca mais' 'faixa rápida não use worker' 'vai de faixa rápida não precisa de board' 'FAIXA RÁPIDA NÃO' \
+    'faixa rápida _não_' $'na\u0303o use faixa rápida'; do
+    texto_caso BLOQ "negação: $c" "$c"
+done
 ask_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_ask","name":"AskUserQuestion","input":{}}]}}'
 outro_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{}}]}}'
 res() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","content":%s}]}%s}\n' "$1" "$(jstr "$2")" "${3:-}"; }
@@ -159,11 +161,6 @@ for c in 'echo x > /tmp/a' 'echo x > ~/.cache/handoff/x/spec.md' '> ~/.cache/han
 done
 CWD=$tp2 bash_confere LIVRE 'grava fora de repo git' 'echo x > a.php' "$tp2/sem.jsonl"
 
-# Rodada 2: negação depois da expressão, vírgula separa orações.
-texto_caso BLOQ 'negação depois: faixa rápida não, use worker' 'faixa rápida não, use worker'
-texto_caso BLOQ 'negação depois: Faixa rápida: não' 'Faixa rápida: não'
-texto_caso BLOQ 'negação depois: faixa rápida nunca' 'faixa rápida nunca'
-texto_caso LIVRE 'vírgula separa: não precisa de board, faça na faixa rápida' 'não precisa de board, faça na faixa rápida'
 { echo "$ask_tu"; res toolu_ask 'User has answered your questions: "Como seguir?"="Faixa rápida não". You can now continue.'; } > "$tp2/ask-pos.jsonl"
 faixa_caso BLOQ 'AskUserQuestion: faixa rápida não' "$tp2/ask-pos.jsonl"
 # << entre aspas não abre heredoc; substituição por crase e $( ) é analisada.
@@ -189,9 +186,6 @@ for c in 'echo x > config/novo.yml' 'echo {} > novo.json' 'echo x > .env' 'echo 
     CWD=$wrepo bash_confere BLOQ "config nova (não versionada) conta como produção: $c" "$c" "$tp2/sem.jsonl"
 done
 CWD=$wrepo bash_confere LIVRE 'artefato não versionado (.out) fica livre' 'echo x > nova.out' "$tp2/sem.jsonl"
-texto_caso LIVRE 'negação de outra oração: vai de faixa rápida não precisa de board' 'vai de faixa rápida não precisa de board'
-texto_caso BLOQ 'negação posposta que fecha: faixa rápida não use worker' 'faixa rápida não use worker'
-texto_caso BLOQ 'negação posposta com pergunta: faixa rápida? não' 'faixa rápida? não'
 # Erro interno do Python bloqueia no Orca (Bash e Edit); worker e fora do Orca seguem livres.
 erro_caso() { # esperado descrição json [TERM_PROGRAM]
     local r=LIVRE; printf '%s' "$3" | env ORCA_CLI_COMMAND= TERM_PROGRAM="${4:-Orca}" PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ

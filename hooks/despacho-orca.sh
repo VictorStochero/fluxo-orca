@@ -27,7 +27,7 @@ orca_ativo() {
 
 # Python único: lê o transcript e responde WORKER, SEMTP (transcript ilegível) ou o veredito do modo (agent|bash|edit).
 read -r -d '' PY <<'PYEOF'
-import json, os, re, shlex, subprocess, sys
+import json, os, re, shlex, subprocess, sys, unicodedata
 modo = sys.argv[1]
 d = {}
 DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
@@ -36,9 +36,7 @@ FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
 TAGS_HARNESS = r"system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr|user-prompt-submit-hook"
 HARNESS_RE = re.compile(r"<(" + TAGS_HARNESS + r")\b[^>]*>.*?</\1>", re.S)
 HARNESS_INICIO_RE = re.compile(r"^\s*<(" + TAGS_HARNESS + r")\b")
-NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar"}
-# Negação posposta só quando fecha a oração ("faixa rápida não", "faixa rápida não, use worker"), não quando abre outra ("não precisa de board").
-NEGACAO_POS_RE = re.compile(r"\W*(?:\w+\W+){0,2}?(?:não|nao|nunca|jamais)\b(?:\W*|\s+(?:use|usa|usar|vai|vá|faça|quero|precisa\s+de\s+worker)\b.*)", re.I | re.S)
+NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar", "nada"}
 FONTE = (".php", ".js", ".ts", ".tsx", ".jsx", ".vue", ".py", ".sh", ".ps1", ".rb", ".go", ".rs", ".java", ".kt", ".cs", ".css", ".scss", ".html",
          ".json", ".yml", ".yaml", ".xml", ".ini", ".toml", ".env", ".neon", ".conf")
 PY_ESCRITA_RE = re.compile(r"""\bopen\(\s*[rbuf]*(['"])([^'"]+)\1\s*,\s*(?:mode\s*=\s*)?[rbuf]*(['"])[^'"]*[wax+][^'"]*\3|\bPath\(\s*[rbuf]*(['"])([^'"]+)\4\s*\)\s*\.\s*write_(?:text|bytes)""")
@@ -114,14 +112,9 @@ def eh_worker_orca(text):
             pass
     return True
 def _afirma_faixa(t):
-    # Ocorrência negada a poucas palavras, antes ("não use", "sem", "nada de") ou depois ("faixa rápida: não"), não vale como pedido.
-    for m in FAIXA_RE.finditer(t):
-        antes = re.split(r"[.,!?;:\n]", t[:m.start()])[-1]
-        pal = re.findall(r"\w+", antes.lower())[-6:]
-        if NEGACAO & set(pal) or "nada de" in " ".join(pal): continue
-        depois = re.split(r"[.,!;\n]", t[m.end():])[0]
-        if NEGACAO_POS_RE.fullmatch(depois): continue
-        return True
+    # Pedido é um trecho (entre , . ; ! e quebra de linha) com "faixa rápida" e nenhuma negação. ":" e "?" não separam: "Faixa rápida: não".
+    for trecho in re.split(r"[,.;!\n]", unicodedata.normalize("NFC", t)):
+        if FAIXA_RE.search(trecho) and not NEGACAO & set(re.findall(r"[^\W_]+", trecho.lower())): return True
     return False
 def _respostas_ask(entrada, item):
     tur = entrada.get("toolUseResult")
