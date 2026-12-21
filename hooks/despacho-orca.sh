@@ -1,51 +1,42 @@
 #!/bin/bash
 # PreToolUse (Agent|Bash|PowerShell|Edit|Write):
 # - Fable bloqueado em qualquer lugar.
-# - Num terminal do Orca com Orca no ar: trabalho de escrita/revisão vai como worker do Orca; Explore só com Haiku;
-#   -p bloqueado; sessão coordenadora fica limitada à faixa rápida (até 3 arquivos de produção).
+# - Num terminal do Orca com Orca no ar (sessão que não é worker): trabalho vai como worker do Orca, em worktree criado pelo Orca;
+#   Agent tool só por lista fixa; escritor nativo e edição direta (até 3 arquivos de produção) só com "faixa rápida" pedida pelo dono;
+#   worker-start exige a skill delegacao; -p bloqueado.
 in=$(cat)
+FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pede ou pergunte ao usuário."
+bloqueia() { echo "$1 $FIM" >&2; exit 2; }
 # Fable fora do uso (custo alto sem ganho visível): vale mesmo com o Orca fora do ar.
 # Só o que a chamada pede: o modelo da própria sessão é escolha do usuário. Sem python3, olha o JSON inteiro.
 ti=$(printf '%s' "$in" | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
 if printf '%s' "$ti" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
-    echo "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku." >&2
-    exit 2
+    bloqueia "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku."
 fi
-motivo=""
-tool=$(printf '%s' "$in" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
-if [ "$tool" = "Agent" ]; then
-    tipo=$(printf '%s' "$in" | grep -oE '"subagent_type"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
-    case "$tipo" in
-        # O Explore nativo vem com model "inherit" (herda o modelo da sessão) e ignora CLAUDE_CODE_SUBAGENT_MODEL.
-        Explore)
-            printf '%s' "$in" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*haiku' && exit 0
-            echo "Explore só com Haiku: repita a chamada com model: \"haiku\" (sem ele, herda o modelo da sessão)." >&2
-            exit 2 ;;
-        claude-code-guide|Plan) exit 0 ;;
-        # Escritor nativo: tarefa de uma frente no worktree da sessão, sem worker (skill delegacao, "Escritor nativo").
-        fluxo-orca:escritor) exit 0 ;;
-        auditoria-pre-subida:*) motivo="Auditor e verificador da auditoria-pre-subida vão como worker do Orca (skill delegacao, passo 5): orca-libera.sh --cria ... --command \"claude --agent $tipo --settings ~/.claude/agents/somente-leitura.json\" e worker-start --terminal <handle>." ;;
-    esac
-    if [ -z "$motivo" ] && printf '%s' "$in" | grep -qiE 'commit|implement|edit[ae]|refator|revis[aã]o|revise|review|git diff|merge|escritor|worktree da tarefa'; then
-        motivo="Trabalho de escrita/revisão vai como worker do Orca: skill orchestration -> orca orchestration worker-start --spec ... --agent claude --model <id> --effort <nível>. Agent tool só para consulta read-only (Explore, claude-code-guide, Plan)."
-    fi
-elif [ "$tool" = "Edit" ] || [ "$tool" = "Write" ]; then
-    # Faixa rápida (só em sessão coordenadora dentro do Orca): até 3 arquivos de produção.
-    [ "${TERM_PROGRAM:-}" = "Orca" ] || exit 0
-    # Edição feita pelo subagente escritor não conta na faixa rápida do coordenador.
-    printf '%s' "$in" | grep -qE '"agent_type"[[:space:]]*:[[:space:]]*"(fluxo-orca:)?escritor"' && exit 0
-    orca_cmd=${ORCA_CLI_COMMAND:-orca}
-    "$orca_cmd" status --json >/dev/null 2>&1 || exit 0
-    py=""
-    for p in python3 python; do
-        command -v "$p" >/dev/null 2>&1 && "$p" -c '' 2>/dev/null && { py=$p; break; }
-    done
-    if [ -n "$py" ]; then
-        excedeu=$(printf '%s' "$in" | "$py" -I -c '
+py=""
+for p in python3 python; do
+    command -v "$p" >/dev/null 2>&1 && "$p" -c '' 2>/dev/null && { py=$p; break; }
+done
+# TERM_PROGRAM e não ORCA_*: terminal aberto a partir do Orca herda as ORCA_*, mas troca o TERM_PROGRAM.
+# Fora de um terminal do Orca ou com o Orca fora do ar não há worker a despachar: nada é bloqueado por aqui.
+orca_ativo() {
+    [ "${TERM_PROGRAM:-}" = "Orca" ] || return 1
+    "${ORCA_CLI_COMMAND:-orca}" status --json >/dev/null 2>&1
+}
+
+# Python único: lê o transcript e responde WORKER, SEMTP (transcript ilegível) ou o veredito do modo (agent|bash|edit).
+read -r -d '' PY <<'PYEOF'
 import json, os, re, subprocess, sys
+modo = sys.argv[1]
 try: d = json.load(sys.stdin)
 except Exception: sys.exit(0)
 DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
+FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
+REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+SKILL_RE = re.compile(r"\"skill\"\s*:\s*\"(fluxo-orca:)?delegacao\"")
+SEG = r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*"
+WORKTREE_RE = re.compile(SEG + r"git\s+(?:-C\s+\S+\s+)?worktree\s+add\b")
+DESPACHO_RE = re.compile(SEG + r"(?:\S+\s+orchestration\s+worker-start\b|(?:bash\s+)?\S*orca-libera\.sh\b[^;&|\n]*--cria\b)")
 def _textos_conteudo(content):
     textos = []
     if isinstance(content, str): textos.append(content)
@@ -110,14 +101,33 @@ def eh_worker_orca(text):
         except Exception:
             pass
     return True
+def faixa_pedida(text):
+    # Só texto digitado pelo usuário: tool_result, isMeta, resumo de compactação, lembretes do sistema e preâmbulo de worker não contam.
+    for raw in text.splitlines():
+        try: o = json.loads(raw)
+        except Exception: continue
+        if not isinstance(o, dict) or o.get("type") != "user" or o.get("isMeta") or o.get("isCompactSummary"): continue
+        msg = o.get("message")
+        for t in _textos_conteudo(msg.get("content") if isinstance(msg, dict) else o.get("content")):
+            if "--dispatch-id" in t or "dispatched worker" in t: continue
+            if FAIXA_RE.search(REMINDER_RE.sub("", t)): return True
+    return False
 tp = d.get("transcript_path") or d.get("transcriptPath") or ""
+text = None
 if isinstance(tp, str) and tp and os.path.isfile(tp):
-    try:
-        if eh_worker_orca(open(tp, encoding="utf-8", errors="ignore").read()):
-            sys.exit(0)
-    except OSError:
-        pass
+    try: text = open(tp, encoding="utf-8", errors="ignore").read()
+    except OSError: pass
+if text is not None and eh_worker_orca(text):
+    print("WORKER"); sys.exit(0)
 ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
+if modo == "agent":
+    print("SEMTP" if text is None else ("FAIXA" if faixa_pedida(text) else "SEMFAIXA")); sys.exit(0)
+if modo == "bash":
+    cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
+    if WORKTREE_RE.search(cmd): print("WORKTREE")
+    elif DESPACHO_RE.search(cmd):
+        print("SEMTP" if text is None else ("OK" if SKILL_RE.search(text) else "SEMSKILL"))
+    sys.exit(0)
 arq = ti.get("file_path") or ""
 if not isinstance(arq, str) or not arq: sys.exit(0)
 cwd = d.get("cwd") or os.getcwd()
@@ -139,6 +149,8 @@ def eh_prod(p):
     if low.endswith((".md", ".txt")) or ".test." in low or ".spec." in low or p.endswith("Test.php"): return False
     return True
 if rel.startswith("..") or not eh_prod(rel): sys.exit(0)
+if text is None: print("SEMTP"); sys.exit(0)
+if not faixa_pedida(text): print("SEMFAIXA"); sys.exit(0)
 st = subprocess.run(["git", "-C", raiz, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=3)
 if st.returncode != 0: sys.exit(0)
 prod = set()
@@ -150,23 +162,69 @@ for line in st.stdout.splitlines():
     if part and eh_prod(part): prod.add(part)
 if rel not in prod and len(prod) >= 3:
     print("EXCEDEU")
-')
-        if [ "$excedeu" = "EXCEDEU" ]; then
-            echo "Fora da faixa rápida (>3 arquivos de produção) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao)." >&2
-            exit 2
-        fi
+PYEOF
+estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1"; }
+
+motivo=""
+checa_worker=""
+tool=$(printf '%s' "$in" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
+if [ "$tool" = "Agent" ]; then
+    tipo=$(printf '%s' "$in" | grep -oE '"subagent_type"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
+    case "$tipo" in
+        # O Explore nativo vem com model "inherit" (herda o modelo da sessão) e ignora CLAUDE_CODE_SUBAGENT_MODEL.
+        Explore)
+            printf '%s' "$in" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*haiku' && exit 0
+            bloqueia "Explore só com Haiku: repita a chamada com model: \"haiku\" (sem ele, herda o modelo da sessão)." ;;
+        Plan|claude-code-guide|web-fetch|statusline-setup) exit 0 ;;
+        # Escritor nativo: só com faixa rápida pedida pelo dono (skill delegacao). Sem python3, mantém o comportamento antigo (livre).
+        fluxo-orca:escritor)
+            [ -n "$py" ] && orca_ativo || exit 0
+            case "$(estado agent)" in
+                WORKER|FAIXA) exit 0 ;;
+                SEMTP) bloqueia "Escritor nativo (fluxo-orca:escritor) só com faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Trabalho vai para worker do Orca (skill delegacao)." ;;
+                *) bloqueia "Escritor nativo (fluxo-orca:escritor) só quando o dono pede \"faixa rápida\" explicitamente. Sem o pedido, o trabalho vai para worker do Orca, em worktree criado pelo Orca (skill delegacao): orca orchestration worker-start --spec-file ... --worktree new-child." ;;
+            esac ;;
+        auditoria-pre-subida:*) motivo="Auditor e verificador da auditoria-pre-subida vão como worker do Orca (skill delegacao, passo 5): orca-libera.sh --cria ... --command \"claude --agent $tipo --settings ~/.claude/agents/somente-leitura.json\" e worker-start --terminal <handle>." ;;
+        *)
+            # Lista fixa: qualquer outro subagent_type (inclusive vazio = general-purpose) é trabalho de worker. Sem python3, filtro antigo por palavras.
+            if [ -n "$py" ] || printf '%s' "$in" | grep -qiE 'commit|implement|edit[ae]|refator|revis[aã]o|revise|review|git diff|merge|escritor|worktree da tarefa'; then
+                checa_worker=1
+                motivo="Trabalho vai como worker do Orca, em worktree criado pelo Orca: skill delegacao -> orca orchestration worker-start --spec-file ... --agent claude --model <id> --effort <nível> --worktree new-child. Agent tool só para Explore (model haiku), Plan, claude-code-guide, web-fetch e statusline-setup; o escritor nativo só com faixa rápida pedida pelo dono."
+            fi ;;
+    esac
+elif [ "$tool" = "Edit" ] || [ "$tool" = "Write" ]; then
+    # Edição direta da sessão coordenadora no Orca: só com faixa rápida pedida pelo dono, até 3 arquivos de produção.
+    [ "${TERM_PROGRAM:-}" = "Orca" ] || exit 0
+    # Edição feita pelo subagente escritor não conta na faixa rápida do coordenador.
+    printf '%s' "$in" | grep -qE '"agent_type"[[:space:]]*:[[:space:]]*"(fluxo-orca:)?escritor"' && exit 0
+    orca_ativo || exit 0
+    if [ -n "$py" ]; then
+        case "$(estado edit)" in
+            SEMTP) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só com faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            SEMFAIXA) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só quando o dono pede \"faixa rápida\" explicitamente. Sem o pedido, abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            EXCEDEU) bloqueia "Fora da faixa rápida (>3 arquivos de produção) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao)." ;;
+        esac
     fi
     exit 0
-elif printf '%s' "$in" | grep -qE '(^|["'"'"';&|( ])(claude|claude-team|agy)(\.exe)?[[:space:]][^;&|]*(-p|--print|--prompt)([[:space:]]|")' \
-    && ! printf '%s' "$in" | grep -q '/usage'; then
-    motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta."
+else
+    if [ -n "$py" ] && [ "${TERM_PROGRAM:-}" = "Orca" ] && { [ "$tool" = "Bash" ] || [ "$tool" = "PowerShell" ]; } \
+        && printf '%s' "$in" | grep -qE 'worker-start|orca-libera|worktree'; then
+        if orca_ativo; then
+            case "$(estado bash)" in
+                WORKTREE) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
+                SEMTP) bloqueia "Despacho (worker-start ou orca-libera.sh --cria) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
+                SEMSKILL) bloqueia "Antes de despachar (worker-start ou orca-libera.sh --cria), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
+            esac
+        fi
+    fi
+    if printf '%s' "$in" | grep -qE '(^|["'"'"';&|( ])(claude|claude-team|agy)(\.exe)?[[:space:]][^;&|]*(-p|--print|--prompt)([[:space:]]|")' \
+        && ! printf '%s' "$in" | grep -q '/usage'; then
+        motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta."
+    fi
 fi
 [ -z "$motivo" ] && exit 0
-# Fora de um terminal do Orca (outro terminal, IDE) não há worker a despachar: subagente liberado.
-# TERM_PROGRAM e não ORCA_*: terminal aberto a partir do Orca herda as ORCA_*, mas troca o TERM_PROGRAM.
-[ "${TERM_PROGRAM:-}" = "Orca" ] || exit 0
-# Orca fora do ar: não trava o trabalho.
-orca_cmd=${ORCA_CLI_COMMAND:-orca}
-"$orca_cmd" status --json >/dev/null 2>&1 || exit 0
-echo "$motivo" >&2
-exit 2
+orca_ativo || exit 0
+if [ -n "$checa_worker" ] && [ -n "$py" ]; then
+    [ "$(estado agent)" = "WORKER" ] && exit 0
+fi
+bloqueia "$motivo"
