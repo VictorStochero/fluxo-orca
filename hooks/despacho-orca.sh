@@ -37,8 +37,10 @@ TAGS_HARNESS = r"system-reminder|task-notification|command-name|command-message|
 HARNESS_RE = re.compile(r"<(" + TAGS_HARNESS + r")\b[^>]*>.*?</\1>", re.S)
 HARNESS_INICIO_RE = re.compile(r"^\s*<(" + TAGS_HARNESS + r")\b")
 NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar"}
-NEGACAO_POS = {"não", "nao", "nunca", "jamais"}
-FONTE = (".php", ".js", ".ts", ".tsx", ".jsx", ".vue", ".py", ".sh", ".ps1", ".rb", ".go", ".rs", ".java", ".kt", ".cs", ".css", ".scss", ".html")
+# Negação posposta só quando fecha a oração ("faixa rápida não", "faixa rápida não, use worker"), não quando abre outra ("não precisa de board").
+NEGACAO_POS_RE = re.compile(r"\W*(?:\w+\W+){0,2}?(?:não|nao|nunca|jamais)\b(?:\W*|\s+(?:use|usa|usar|vai|vá|faça|quero|precisa\s+de\s+worker)\b.*)", re.I | re.S)
+FONTE = (".php", ".js", ".ts", ".tsx", ".jsx", ".vue", ".py", ".sh", ".ps1", ".rb", ".go", ".rs", ".java", ".kt", ".cs", ".css", ".scss", ".html",
+         ".json", ".yml", ".yaml", ".xml", ".ini", ".toml", ".env", ".neon", ".conf")
 PY_ESCRITA_RE = re.compile(r"""\bopen\(\s*[rbuf]*(['"])([^'"]+)\1\s*,\s*(?:mode\s*=\s*)?[rbuf]*(['"])[^'"]*[wax+][^'"]*\3|\bPath\(\s*[rbuf]*(['"])([^'"]+)\4\s*\)\s*\.\s*write_(?:text|bytes)""")
 SKILL_RE = re.compile(r"\"skill\"\s*:\s*\"(fluxo-orca:)?delegacao\"")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"}
@@ -118,7 +120,7 @@ def _afirma_faixa(t):
         pal = re.findall(r"\w+", antes.lower())[-6:]
         if NEGACAO & set(pal) or "nada de" in " ".join(pal): continue
         depois = re.split(r"[.,!;\n]", t[m.end():])[0]
-        if NEGACAO_POS & set(re.findall(r"\w+", depois.lower())[:3]): continue
+        if NEGACAO_POS_RE.fullmatch(depois): continue
         return True
     return False
 def _respostas_ask(entrada, item):

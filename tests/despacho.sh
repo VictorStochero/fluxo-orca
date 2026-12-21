@@ -185,7 +185,13 @@ for c in 'git diff > revisao.diff' '~/.agents/bin/agent-pool test -- bash tests/
 done
 (cd "$wrepo" && echo a > conf.yml && git add conf.yml && git commit -qm conf)
 CWD=$wrepo bash_confere BLOQ 'config versionada conta como produção' 'echo x > conf.yml' "$tp2/sem.jsonl"
-CWD=$wrepo bash_confere LIVRE 'config não versionada fica livre' 'echo x > nova.yml' "$tp2/sem.jsonl"
+for c in 'echo x > config/novo.yml' 'echo {} > novo.json' 'echo x > .env' 'echo x > phpstan.neon'; do
+    CWD=$wrepo bash_confere BLOQ "config nova (não versionada) conta como produção: $c" "$c" "$tp2/sem.jsonl"
+done
+CWD=$wrepo bash_confere LIVRE 'artefato não versionado (.out) fica livre' 'echo x > nova.out' "$tp2/sem.jsonl"
+texto_caso LIVRE 'negação de outra oração: vai de faixa rápida não precisa de board' 'vai de faixa rápida não precisa de board'
+texto_caso BLOQ 'negação posposta que fecha: faixa rápida não use worker' 'faixa rápida não use worker'
+texto_caso BLOQ 'negação posposta com pergunta: faixa rápida? não' 'faixa rápida? não'
 # Erro interno do Python bloqueia no Orca (Bash e Edit); worker e fora do Orca seguem livres.
 erro_caso() { # esperado descrição json [TERM_PROGRAM]
     local r=LIVRE; printf '%s' "$3" | env ORCA_CLI_COMMAND= TERM_PROGRAM="${4:-Orca}" PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
