@@ -36,7 +36,8 @@ FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
 TAGS_HARNESS = r"system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr|user-prompt-submit-hook"
 HARNESS_RE = re.compile(r"<(" + TAGS_HARNESS + r")\b[^>]*>.*?</\1>", re.S)
 HARNESS_INICIO_RE = re.compile(r"^\s*<(" + TAGS_HARNESS + r")\b")
-NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar", "nada"}
+NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar", "nada",
+           "nem", "nenhum", "nenhuma", "proibido", "proibida", "dispenso", "dispensa"}
 FONTE = (".php", ".js", ".ts", ".tsx", ".jsx", ".vue", ".py", ".sh", ".ps1", ".rb", ".go", ".rs", ".java", ".kt", ".cs", ".css", ".scss", ".html",
          ".json", ".yml", ".yaml", ".xml", ".ini", ".toml", ".env", ".neon", ".conf")
 PY_ESCRITA_RE = re.compile(r"""\bopen\(\s*[rbuf]*(['"])([^'"]+)\1\s*,\s*(?:mode\s*=\s*)?[rbuf]*(['"])[^'"]*[wax+][^'"]*\3|\bPath\(\s*[rbuf]*(['"])([^'"]+)\4\s*\)\s*\.\s*write_(?:text|bytes)""")
@@ -113,8 +114,10 @@ def eh_worker_orca(text):
     return True
 def _afirma_faixa(t):
     # Pedido é um trecho (entre , . ; ! e quebra de linha) com "faixa rápida" e nenhuma negação. ":" e "?" não separam: "Faixa rápida: não".
-    for trecho in re.split(r"[,.;!\n]", unicodedata.normalize("NFC", t)):
-        if FAIXA_RE.search(trecho) and not NEGACAO & set(re.findall(r"[^\W_]+", trecho.lower())): return True
+    # Trecho seguinte curto (até 3 palavras) que começa por negação responde ao anterior: "faixa rápida, não agora".
+    trechos = [(s, p) for s in re.split(r"[,.;!\n]", unicodedata.normalize("NFC", t)) if (p := re.findall(r"[^\W_]+", s.lower()))]
+    for (trecho, pal), (_, prox) in zip(trechos, trechos[1:] + [("", [])]):
+        if FAIXA_RE.search(trecho) and not NEGACAO & set(pal) and not (len(prox) <= 3 and NEGACAO & set(prox[:1])): return True
     return False
 def _respostas_ask(entrada, item):
     tur = entrada.get("toolUseResult")

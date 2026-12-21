@@ -104,7 +104,8 @@ done
 for c in 'não use faixa rápida' 'nao quero que você use faixa rapida' 'sem faixa rápida' 'nada de faixa rápida aqui' 'nunca vá de faixa rápida nisso' \
     'evite a faixa rápida' 'melhor evitar faixa rápida' 'jamais faixa rápida nessa tarefa' 'faixa rápida não, use worker' 'Faixa rápida: não' 'faixa rápida? não' \
     'faixa rápida não agora' 'faixa rápida nunca mais' 'faixa rápida não use worker' 'vai de faixa rápida não precisa de board' 'FAIXA RÁPIDA NÃO' \
-    'faixa rápida _não_' $'na\u0303o use faixa rápida'; do
+    'faixa rápida _não_' $'na\u0303o use faixa rápida' 'faixa rápida, não' 'Faixa rápida. Não.' 'faixa rápida, não agora' 'faixa rápida, nunca mais' \
+    'faixa rápida, sem isso' $'faixa rápida...\n\nnão' 'nem faixa rápida' 'nenhuma faixa rápida' 'faixa rápida proibida' 'dispenso faixa rápida'; do
     texto_caso BLOQ "negação: $c" "$c"
 done
 ask_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_ask","name":"AskUserQuestion","input":{}}]}}'
