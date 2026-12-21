@@ -5,7 +5,9 @@
 #   -p bloqueado; sessão coordenadora fica limitada à faixa rápida (até 3 arquivos de produção).
 in=$(cat)
 # Fable fora do uso (custo alto sem ganho visível): vale mesmo com o Orca fora do ar.
-if printf '%s' "$in" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
+# Só o que a chamada pede: o modelo da própria sessão é escolha do usuário. Sem python3, olha o JSON inteiro.
+ti=$(printf '%s' "$in" | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
+if printf '%s' "$ti" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
     echo "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku." >&2
     exit 2
 fi
