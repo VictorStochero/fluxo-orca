@@ -2,8 +2,9 @@
 # PreToolUse (Agent|Bash|PowerShell|Edit|Write):
 # - Fable bloqueado em qualquer lugar.
 # - Num terminal do Orca com Orca no ar (sessão que não é worker): trabalho vai como worker do Orca, em worktree criado pelo Orca;
-#   Agent tool só por lista fixa; escritor nativo e edição direta (até 3 arquivos de produção) só com "faixa rápida" pedida pelo dono;
-#   worker-start exige a skill delegacao; -p bloqueado.
+#   Agent tool só por lista fixa; escritor nativo e edição direta (Edit/Write ou Bash que grava em produção, até 3 arquivos)
+#   só com "faixa rápida" pedida pelo dono; worker-start, orca-libera.sh --cria e terminal create com agente exigem a skill delegacao;
+#   git worktree add e -p bloqueados.
 in=$(cat)
 FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pede ou pergunte ao usuário."
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
@@ -26,17 +27,24 @@ orca_ativo() {
 
 # Python único: lê o transcript e responde WORKER, SEMTP (transcript ilegível) ou o veredito do modo (agent|bash|edit).
 read -r -d '' PY <<'PYEOF'
-import json, os, re, subprocess, sys
+import json, os, re, shlex, subprocess, sys
 modo = sys.argv[1]
 try: d = json.load(sys.stdin)
 except Exception: sys.exit(0)
 DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
 FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
-REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+# Texto injetado pelo harness dentro de entradas "user": não é o dono falando.
+TAGS_HARNESS = r"system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|bash-stdout|bash-stderr|user-prompt-submit-hook"
+HARNESS_RE = re.compile(r"<(" + TAGS_HARNESS + r")\b[^>]*>.*?</\1>", re.S)
+HARNESS_INICIO_RE = re.compile(r"^\s*<(" + TAGS_HARNESS + r")\b")
+NEGACAO = {"não", "nao", "sem", "nunca", "jamais", "evite", "evitar"}
 SKILL_RE = re.compile(r"\"skill\"\s*:\s*\"(fluxo-orca:)?delegacao\"")
-SEG = r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*"
-WORKTREE_RE = re.compile(SEG + r"git\s+(?:-C\s+\S+\s+)?worktree\s+add\b")
-DESPACHO_RE = re.compile(SEG + r"(?:\S+\s+orchestration\s+worker-start\b|(?:bash\s+)?\S*orca-libera\.sh\b[^;&|\n]*--cria\b)")
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell"}
+PREFIXOS = {"env", "sudo", "command", "exec", "nohup", "time", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "xargs"}
+HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
+HEREDOC_SHELL_RE = re.compile(r"(?:^|[\s;&|(/])(?:bash|sh|zsh|dash)(?:\s+-\w+)*\s*<<")
+REDIR = {">", ">>", ">|", "&>", "&>>", ">&"}
+LIVRES = ("/tmp/", "/var/tmp/", "/dev/", "/proc/", os.path.expanduser("~/.cache/"))
 def _textos_conteudo(content):
     textos = []
     if isinstance(content, str): textos.append(content)
@@ -101,46 +109,54 @@ def eh_worker_orca(text):
         except Exception:
             pass
     return True
+def _afirma_faixa(t):
+    # Ocorrência negada a poucas palavras ("não use", "sem", "nada de"...) não vale como pedido.
+    for m in FAIXA_RE.finditer(t):
+        antes = re.split(r"[.!?;:\n]", t[:m.start()])[-1]
+        pal = re.findall(r"\w+", antes.lower())[-6:]
+        if NEGACAO & set(pal) or "nada de" in " ".join(pal): continue
+        return True
+    return False
+def _respostas_ask(entrada, item):
+    tur = entrada.get("toolUseResult")
+    if isinstance(tur, dict) and isinstance(tur.get("answers"), dict):
+        r = [str(v) for v in tur["answers"].values()]
+        anot = tur.get("annotations")
+        if isinstance(anot, dict):
+            r += [str(a.get("notes")) for a in anot.values() if isinstance(a, dict) and a.get("notes")]
+        return r
+    c = item.get("content")
+    s = c if isinstance(c, str) else " ".join(_textos_conteudo(c))
+    # Formato do resultado: "<pergunta>"="<resposta>"; a pergunta foi escrita pelo agente e não conta.
+    return re.findall(r"\"=\s*\"([^\"]*)\"", s)
 def faixa_pedida(text):
-    # Só texto digitado pelo usuário: tool_result, isMeta, resumo de compactação, lembretes do sistema e preâmbulo de worker não contam.
+    # Só o dono: texto digitado ou resposta ao AskUserQuestion. Demais tool_result, isMeta, resumo de compactação,
+    # blocos do harness (lembretes, task-notification, saída de comando local) e preâmbulo de worker não contam.
+    entradas = []
     for raw in text.splitlines():
         try: o = json.loads(raw)
         except Exception: continue
-        if not isinstance(o, dict) or o.get("type") != "user" or o.get("isMeta") or o.get("isCompactSummary"): continue
+        if isinstance(o, dict): entradas.append(o)
+    ask = set()
+    for o in entradas:
         msg = o.get("message")
-        for t in _textos_conteudo(msg.get("content") if isinstance(msg, dict) else o.get("content")):
+        c = msg.get("content") if isinstance(msg, dict) else None
+        if o.get("type") == "assistant" and isinstance(c, list):
+            ask |= {i.get("id") for i in c if isinstance(i, dict) and i.get("type") == "tool_use" and i.get("name") == "AskUserQuestion"}
+    for o in entradas:
+        if o.get("type") != "user" or o.get("isMeta") or o.get("isCompactSummary"): continue
+        msg = o.get("message")
+        c = msg.get("content") if isinstance(msg, dict) else o.get("content")
+        for t in _textos_conteudo(c):
             if "--dispatch-id" in t or "dispatched worker" in t: continue
-            if FAIXA_RE.search(REMINDER_RE.sub("", t)): return True
+            t = HARNESS_RE.sub("", t)
+            if HARNESS_INICIO_RE.match(t): continue
+            if _afirma_faixa(t): return True
+        if isinstance(c, list):
+            for i in c:
+                if isinstance(i, dict) and i.get("type") == "tool_result" and i.get("tool_use_id") in ask:
+                    if any(_afirma_faixa(r) for r in _respostas_ask(o, i)): return True
     return False
-tp = d.get("transcript_path") or d.get("transcriptPath") or ""
-text = None
-if isinstance(tp, str) and tp and os.path.isfile(tp):
-    try: text = open(tp, encoding="utf-8", errors="ignore").read()
-    except OSError: pass
-if text is not None and eh_worker_orca(text):
-    print("WORKER"); sys.exit(0)
-ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
-if modo == "agent":
-    print("SEMTP" if text is None else ("FAIXA" if faixa_pedida(text) else "SEMFAIXA")); sys.exit(0)
-if modo == "bash":
-    cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-    if WORKTREE_RE.search(cmd): print("WORKTREE")
-    elif DESPACHO_RE.search(cmd):
-        print("SEMTP" if text is None else ("OK" if SKILL_RE.search(text) else "SEMSKILL"))
-    sys.exit(0)
-arq = ti.get("file_path") or ""
-if not isinstance(arq, str) or not arq: sys.exit(0)
-cwd = d.get("cwd") or os.getcwd()
-abs_arq = os.path.realpath(os.path.abspath(arq if os.path.isabs(arq) else os.path.join(cwd, arq)))
-dir_ = os.path.dirname(abs_arq)
-while dir_ and not os.path.isdir(dir_) and dir_ != os.path.dirname(dir_): dir_ = os.path.dirname(dir_)
-if not dir_ or not os.path.isdir(dir_): sys.exit(0)
-r = subprocess.run(["git", "-C", dir_, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=3)
-if r.returncode != 0: sys.exit(0)
-raiz = r.stdout.strip()
-raiz_real = os.path.realpath(raiz)
-try: rel = os.path.relpath(abs_arq, raiz_real).replace("\\", "/")
-except ValueError: sys.exit(0)
 def eh_prod(p):
     p = p.replace("\\", "/").lstrip("./")
     low = p.lower()
@@ -148,20 +164,179 @@ def eh_prod(p):
     if any(x in low for x in ("/test/", "/tests/")): return False
     if low.endswith((".md", ".txt")) or ".test." in low or ".spec." in low or p.endswith("Test.php"): return False
     return True
-if rel.startswith("..") or not eh_prod(rel): sys.exit(0)
-if text is None: print("SEMTP"); sys.exit(0)
-if not faixa_pedida(text): print("SEMFAIXA"); sys.exit(0)
-st = subprocess.run(["git", "-C", raiz, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=3)
-if st.returncode != 0: sys.exit(0)
-prod = set()
-for line in st.stdout.splitlines():
-    if len(line) < 4: continue
-    part = line[3:].strip()
-    if " -> " in part: part = part.split(" -> ", 1)[1].strip()
-    part = part.strip("\"")
-    if part and eh_prod(part): prod.add(part)
-if rel not in prod and len(prod) >= 3:
-    print("EXCEDEU")
+def raiz_git(caminho):
+    dir_ = caminho
+    while dir_ and not os.path.isdir(dir_) and dir_ != os.path.dirname(dir_): dir_ = os.path.dirname(dir_)
+    if not dir_ or not os.path.isdir(dir_): return None
+    r = subprocess.run(["git", "-C", dir_, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=3)
+    return r.stdout.strip() if r.returncode == 0 else None
+def prod_alterados(raiz):
+    st = subprocess.run(["git", "-C", raiz, "status", "--porcelain", "-uall"], capture_output=True, text=True, timeout=3)
+    if st.returncode != 0: return None
+    prod = set()
+    for line in st.stdout.splitlines():
+        if len(line) < 4: continue
+        part = line[3:].strip()
+        if " -> " in part: part = part.split(" -> ", 1)[1].strip()
+        part = part.strip("\"")
+        if part and eh_prod(part): prod.add(part)
+    return prod
+def alvo_prod(caminho, cwd):
+    # (raiz, rel) do arquivo de produção, (raiz, None) para escrita em arquivos não nomeados do repo (git apply, patch), ou None.
+    caminho = re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", caminho)
+    caminho = os.path.expanduser(caminho)
+    if not caminho or "$" in caminho or "`" in caminho: return None  # shortcut: variável não resolvida passa; resolver se virar contorno
+    abs_ = os.path.realpath(os.path.abspath(caminho if os.path.isabs(caminho) else os.path.join(cwd, caminho)))
+    if any((abs_ + "/").startswith(p) for p in LIVRES): return None
+    raiz = raiz_git(abs_ if os.path.isdir(abs_) else os.path.dirname(abs_))
+    if not raiz: return None
+    try: rel = os.path.relpath(abs_, os.path.realpath(raiz)).replace("\\", "/")
+    except ValueError: return None
+    if rel.startswith(".."): return None
+    if rel == ".": return (raiz, None)
+    return (raiz, rel) if eh_prod(rel) else None
+def tokens(cmd):
+    try:
+        lx = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>\n")
+        lx.whitespace = " \t\r"; lx.whitespace_split = True
+        return list(lx)
+    except ValueError:
+        return [t.strip("'\"") for t in re.findall(r"[;&|()<>\n]+|[^\s;&|()<>]+", cmd)]
+def sem_heredoc(cmd):
+    # Corpo de heredoc é dado (mensagem de commit, arquivo), salvo quando alimenta um shell: aí é script e é analisado.
+    linhas = cmd.split("\n"); fora, scripts, i = [], [], 0
+    while i < len(linhas):
+        l = linhas[i]; fora.append(l); i += 1
+        for m in HEREDOC_RE.finditer(l):
+            corpo = []
+            while i < len(linhas) and linhas[i].strip() != m.group(2):
+                corpo.append(linhas[i]); i += 1
+            i += 1
+            if HEREDOC_SHELL_RE.search(l): scripts.append("\n".join(corpo))
+    return "\n".join(fora), scripts
+def valor(args, nomes):
+    for k, a in enumerate(args):
+        low = a.lower()
+        for n in nomes:
+            if (a == n or low == n) and k + 1 < len(args): return args[k + 1]
+            if low.startswith(n + "="): return a.split("=", 1)[1]
+    return None
+def analisa(cmd, cwd, achados, prof=0):
+    # achados: "worktree", "despacho" e alvos de escrita (caminho, cwd).
+    if prof > 4: return
+    cmd, scripts = sem_heredoc(cmd.replace("\\\n", " "))
+    for s in scripts: analisa(s, cwd, achados, prof + 1)
+    seg = []
+    for t in tokens(cmd) + [";"]:
+        if t and set(t) <= set(";&|()\n"):
+            cwd = segmento(seg, cwd, achados, prof); seg = []
+        else:
+            seg.append(t)
+def segmento(seg, cwd, achados, prof):
+    args = []; k = 0
+    while k < len(seg):
+        t = seg[k]
+        if t in REDIR or (t.endswith(">") and set(t) <= set("&>|")):
+            if k + 1 < len(seg) and not (t == ">&" and re.fullmatch(r"\d+|-", seg[k + 1])):
+                achados["escrita"].append((seg[k + 1], cwd))
+            k += 2; continue
+        if t == "<" or t == "<<" or t == "<<<": k += 2; continue
+        args.append(t); k += 1
+    while args and (args[0] in PREFIXOS or re.match(r"^\w+=", args[0]) or (args[0].startswith("-") and len(args) > 1)):
+        args.pop(0)
+    if not args: return cwd
+    nome = os.path.basename(args[0].replace("\\", "/")).lower()
+    nome = nome[:-4] if nome.endswith(".exe") else nome
+    resto = args[1:]
+    pos = [a for a in resto if not a.startswith("-")]
+    if nome == "cd":
+        return os.path.join(cwd, os.path.expanduser(pos[0])) if pos else os.path.expanduser("~")
+    if nome in ("echo", "printf", "write-host", "write-output", ":", "true"): return cwd
+    if nome in SHELLS:
+        for j, a in enumerate(resto):
+            if re.fullmatch(r"-\w*c\w*|-command|-c", a.lower()) and j + 1 < len(resto):
+                analisa(resto[j + 1], cwd, achados, prof + 1); break
+        else:
+            if pos and os.path.basename(pos[0]) == "orca-libera.sh" and "--cria" in resto: achados["despacho"] = True
+        return cwd
+    for j in range(len(args) - 1):
+        if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
+        if args[j] == "terminal" and args[j + 1] == "create":
+            v = valor(args, ["--command"])
+            if v and re.search(r"(?:^|[\s/;&|\"'])(claude|claude-team|codex|agy)(?:\.exe)?\b", v): achados["despacho"] = True
+    if nome == "orca-libera.sh" and "--cria" in resto: achados["despacho"] = True
+    if nome == "git":
+        j = 0
+        while j < len(resto) and resto[j].startswith("-"):
+            j += 2 if resto[j] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace") else 1
+        sub = resto[j:j + 2]
+        dir_git = os.path.join(cwd, valor(resto[:j], ["-C"]) or ".")
+        if sub == ["worktree", "add"]: achados["worktree"] = True
+        if sub[:1] == ["apply"] and not set(resto[j:]) & {"--check", "--stat", "--numstat", "--summary"}:
+            achados["escrita"].append((".", dir_git))
+        return cwd
+    if nome == "patch" and "--dry-run" not in resto:
+        achados["escrita"].append((".", os.path.join(cwd, valor(resto, ["-d", "--directory"]) or ".")))
+    elif nome in ("tee", "tee-object"):
+        v = valor(resto, ["-filepath", "-literalpath"])
+        achados["escrita"].extend((a, cwd) for a in ([v] if v else pos))
+    elif nome in ("cp", "mv", "install", "copy-item", "move-item", "cpi", "mi", "copy", "move"):
+        v = valor(resto, ["-t", "--target-directory", "-destination"])
+        if v or len(pos) >= 2: achados["escrita"].append((v or pos[-1], cwd))
+    elif nome == "dd":
+        achados["escrita"].extend((a[3:], cwd) for a in resto if a.startswith("of="))
+    elif nome in ("set-content", "add-content", "out-file", "sc", "ac"):
+        v = valor(resto, ["-path", "-filepath", "-literalpath"])
+        if v or pos: achados["escrita"].append((v or pos[0], cwd))
+    return cwd
+def ler_transcript():
+    tp = d.get("transcript_path") or d.get("transcriptPath") or ""
+    if isinstance(tp, str) and tp and os.path.isfile(tp):
+        try: return open(tp, encoding="utf-8", errors="ignore").read()
+        except OSError: pass
+    return None
+ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
+cwd = d.get("cwd") or os.getcwd()
+alvos = {}
+if modo == "bash":
+    cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
+    achados = {"worktree": False, "despacho": False, "escrita": []}
+    analisa(cmd, cwd, achados)
+    for caminho, base in achados["escrita"]:
+        a = alvo_prod(caminho, base)
+        if a: alvos.setdefault(a[0], set()).add(a[1])
+    if not (achados["worktree"] or achados["despacho"] or alvos): sys.exit(0)
+elif modo == "edit":
+    arq = ti.get("file_path") or ""
+    if not isinstance(arq, str) or not arq: sys.exit(0)
+    abs_arq = os.path.realpath(os.path.abspath(arq if os.path.isabs(arq) else os.path.join(cwd, arq)))
+    raiz = raiz_git(os.path.dirname(abs_arq))
+    if not raiz: sys.exit(0)
+    try: rel = os.path.relpath(abs_arq, os.path.realpath(raiz)).replace("\\", "/")
+    except ValueError: sys.exit(0)
+    if rel.startswith("..") or not eh_prod(rel): sys.exit(0)
+    alvos = {raiz: {rel}}
+text = ler_transcript()
+if text is not None and eh_worker_orca(text):
+    print("WORKER"); sys.exit(0)
+if modo == "agent":
+    print("SEMTP" if text is None else ("FAIXA" if faixa_pedida(text) else "SEMFAIXA")); sys.exit(0)
+if modo == "bash" and achados["worktree"]: print("WORKTREE"); sys.exit(0)
+if modo == "bash" and achados["despacho"]:
+    if text is None: print("SEMTP"); sys.exit(0)
+    if not SKILL_RE.search(text): print("SEMSKILL"); sys.exit(0)
+    if not alvos: sys.exit(0)
+pref = "" if modo == "edit" else "ESCRITA_"
+nomes = ", ".join(sorted(r or "(arquivos do patch)" for v in alvos.values() for r in v))
+if text is None: print(pref + "SEMTP\t" + nomes); sys.exit(0)
+if not faixa_pedida(text): print(pref + "SEMFAIXA\t" + nomes); sys.exit(0)
+for raiz, rels in alvos.items():
+    prod = prod_alterados(raiz)
+    if prod is None: continue
+    novos = {r for r in rels if r and r not in prod}
+    # git apply/patch não nomeia os arquivos: com 3 já alterados, qualquer patch passa do limite.
+    if (novos and len(prod | novos) > 3) or (None in rels and len(prod) >= 3):
+        print("EXCEDEU\t" + nomes); sys.exit(0)
 PYEOF
 estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1"; }
 
@@ -200,22 +375,28 @@ elif [ "$tool" = "Edit" ] || [ "$tool" = "Write" ]; then
     orca_ativo || exit 0
     if [ -n "$py" ]; then
         case "$(estado edit)" in
-            SEMTP) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só com faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
-            SEMFAIXA) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só quando o dono pede \"faixa rápida\" explicitamente. Sem o pedido, abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
-            EXCEDEU) bloqueia "Fora da faixa rápida (>3 arquivos de produção) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao)." ;;
+            SEMTP*) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só com faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            SEMFAIXA*) bloqueia "Edição de arquivo de produção na sessão coordenadora no Orca só quando o dono pede \"faixa rápida\" explicitamente (texto digitado ou resposta ao AskUserQuestion). Sem o pedido, abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            EXCEDEU*) bloqueia "Fora da faixa rápida (>3 arquivos de produção) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao)." ;;
         esac
     fi
     exit 0
 else
-    if [ -n "$py" ] && [ "${TERM_PROGRAM:-}" = "Orca" ] && { [ "$tool" = "Bash" ] || [ "$tool" = "PowerShell" ]; } \
-        && printf '%s' "$in" | grep -qE 'worker-start|orca-libera|worktree'; then
-        if orca_ativo; then
-            case "$(estado bash)" in
-                WORKTREE) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
-                SEMTP) bloqueia "Despacho (worker-start ou orca-libera.sh --cria) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
-                SEMSKILL) bloqueia "Antes de despachar (worker-start ou orca-libera.sh --cria), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
-            esac
-        fi
+    # Python antes do orca status: a maioria dos comandos não despacha nem grava em produção e sai sem consultar o Orca.
+    if [ -n "$py" ] && [ "${TERM_PROGRAM:-}" = "Orca" ] && { [ "$tool" = "Bash" ] || [ "$tool" = "PowerShell" ]; }; then
+        est=$(estado bash)
+        arqs=${est#*	}
+        case "$est" in
+            WORKTREE*|SEMTP*|SEMSKILL*|ESCRITA_*|EXCEDEU*) orca_ativo || exit 0 ;;
+        esac
+        case "$est" in
+            WORKTREE*) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
+            SEMTP*) bloqueia "Despacho (worker-start, orca-libera.sh --cria ou terminal create com agente) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
+            SEMSKILL*) bloqueia "Antes de despachar (worker-start, orca-libera.sh --cria ou terminal create com agente), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
+            ESCRITA_SEMTP*) bloqueia "Comando grava em arquivo de produção ($arqs) na sessão coordenadora no Orca, o que exige faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            ESCRITA_SEMFAIXA*) bloqueia "Comando grava em arquivo de produção ($arqs) na sessão coordenadora no Orca: só com faixa rápida pedida pelo dono (texto digitado ou resposta ao AskUserQuestion). Sem o pedido, abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
+            EXCEDEU*) bloqueia "Fora da faixa rápida (>3 arquivos de produção, contando $arqs) em sessão coordenadora no Orca: abra um worktree e despache um worker pelo Orca (skill delegacao)." ;;
+        esac
     fi
     if printf '%s' "$in" | grep -qE '(^|["'"'"';&|( ])(claude|claude-team|agy)(\.exe)?[[:space:]][^;&|]*(-p|--print|--prompt)([[:space:]]|")' \
         && ! printf '%s' "$in" | grep -q '/usage'; then

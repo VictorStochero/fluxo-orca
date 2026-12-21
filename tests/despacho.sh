@@ -64,8 +64,11 @@ agente BLOQ 'escritor sem transcript_path (fail-closed)' '{"subagent_type":"flux
 printf '{"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","prompt":"X"}}' | "${orca[@]}" bash "$HOOK" 2>&1 >/dev/null | grep -qF 'Não reformule a chamada para escapar deste hook: faça o que a mensagem pede ou pergunte ao usuário.' \
     && ok 'mensagem anti-contorno presente' || ruim 'mensagem anti-contorno ausente'
 
-bash_confere() { # esperado descrição comando transcript
-    local r=LIVRE; printf '{"tool_name":"Bash","transcript_path":"%s","tool_input":{"command":"%s"}}' "${4:-}" "$3" | "${orca[@]}" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+jstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+bash_confere() { # esperado descrição comando transcript; TOOL (Bash) e CWD opcionais
+    local r=LIVRE
+    printf '{"tool_name":"%s","cwd":%s,"transcript_path":"%s","tool_input":{"command":%s}}' "${TOOL:-Bash}" "$(jstr "${CWD:-$PWD}")" "${4:-}" "$(jstr "$3")" \
+        | "${orca[@]}" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
     if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
 }
 ws='orca orchestration worker-start --spec-file ~/.cache/handoff/t/spec.md --worktree new-child'
@@ -80,7 +83,105 @@ bash_confere BLOQ 'git worktree add no coordenador' 'git worktree add ../wt -b f
 bash_confere LIVRE 'git worktree list' 'git worktree list' "$tp2/sem.jsonl"
 r=LIVRE; printf '{"tool_name":"Bash","transcript_path":"%s","tool_input":{"command":"git worktree add ../wt"}}' "$tp2/sem.jsonl" | ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
 [ "$r" = LIVRE ] && ok 'LIVRE: git worktree add fora do Orca' || ruim 'git worktree add barrado fora do Orca'
-rm -rf "$tp2"
+
+# Rodada 1 da revisão: pedido do dono só vale afirmado, digitado ou pelo AskUserQuestion; harness não conta.
+escr='{"subagent_type":"fluxo-orca:escritor","prompt":"faça X"}'
+faixa_caso() { # esperado descrição arquivo-jsonl (já gravado)
+    agente "$1" "$2" "$escr" "$3"
+}
+n=0
+texto_caso() { # esperado descrição texto-do-dono
+    n=$((n + 1)); user "$(jstr "$3")" > "$tp2/t$n.jsonl"; faixa_caso "$1" "$2" "$tp2/t$n.jsonl"
+}
+texto_caso BLOQ 'task-notification citando faixa rápida' $'<task-notification>\n<result>a skill delegacao diz que faixa rápida é até 3 arquivos</result>\n</task-notification>'
+texto_caso BLOQ 'task-notification sem fechamento' '<task-notification> resultado: faixa rápida'
+texto_caso BLOQ 'saída de comando local citando faixa rápida' '<local-command-stdout>faixa rápida</local-command-stdout>'
+texto_caso BLOQ 'negação: não use faixa rápida' 'não use faixa rápida, despache worker'
+texto_caso BLOQ 'negação: sem faixa rápida' 'faça a tarefa X sem faixa rápida'
+texto_caso BLOQ 'negação: nada de faixa rápida' 'nada de faixa rápida aqui'
+texto_caso BLOQ 'negação: nunca vá de faixa rápida' 'nunca vá de faixa rápida nisso'
+texto_caso BLOQ 'negação: evite a faixa rápida' 'evite a faixa rápida'
+texto_caso BLOQ 'negação: nao quero que você use faixa rapida' 'nao quero que você use faixa rapida'
+texto_caso LIVRE 'pedido: faça na faixa rápida' 'faça na faixa rápida'
+texto_caso LIVRE 'pedido: pode ir de faixa rapida' 'pode ir de faixa rapida'
+texto_caso LIVRE 'pedido depois de outra frase negativa' 'não precisa de board. Faça na faixa rápida'
+ask_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_ask","name":"AskUserQuestion","input":{}}]}}'
+outro_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{}}]}}'
+res() { printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","content":%s}]}%s}\n' "$1" "$(jstr "$2")" "${3:-}"; }
+{ echo "$ask_tu"; res toolu_ask 'User has answered your questions: "Como seguir?"="Faixa rápida (Recomendado)". You can now continue.'; } > "$tp2/ask-sim.jsonl"
+faixa_caso LIVRE 'AskUserQuestion respondido com faixa rápida' "$tp2/ask-sim.jsonl"
+{ echo "$ask_tu"; res toolu_ask 'x' ',"toolUseResult":{"answers":{"Como seguir?":"Faixa rápida"}}'; } > "$tp2/ask-tur.jsonl"
+faixa_caso LIVRE 'AskUserQuestion com toolUseResult.answers' "$tp2/ask-tur.jsonl"
+{ echo "$ask_tu"; res toolu_ask 'User has answered your questions: "Faixa rápida ou worker?"="Worker do Orca". You can now continue.'; } > "$tp2/ask-nao.jsonl"
+faixa_caso BLOQ 'AskUserQuestion: faixa rápida só na pergunta, resposta worker' "$tp2/ask-nao.jsonl"
+{ echo "$ask_tu"; res toolu_ask 'User has answered your questions: "Como seguir?"="Não usar faixa rápida". You can now continue.'; } > "$tp2/ask-neg.jsonl"
+faixa_caso BLOQ 'AskUserQuestion respondido com negação' "$tp2/ask-neg.jsonl"
+{ echo "$outro_tu"; res toolu_bash '"Como seguir?"="Faixa rápida"'; } > "$tp2/outro.jsonl"
+faixa_caso BLOQ 'tool_result de outra ferramenta com faixa rápida' "$tp2/outro.jsonl"
+user '"--dispatch-id ctx_abc123"' > "$tp2/worker.jsonl"
+agente LIVRE 'worker do Orca isento na Agent tool (general-purpose)' '{"subagent_type":"general-purpose","prompt":"implemente X"}' "$tp2/worker.jsonl"
+agente BLOQ 'auditor da auditoria-pre-subida segue bloqueado' '{"subagent_type":"auditoria-pre-subida:auditor","prompt":"audite"}' "$tp2/sem.jsonl"
+
+# Variantes de despacho e worktree em qualquer posição do comando.
+for c in 'git -c k=v worktree add ../x' 'git --git-dir=.git worktree add ../x' 'env git worktree add ../x' '/usr/bin/git worktree add ../x' \
+    'bash -c "git worktree add ../x"' 'if true; then git worktree add ../x; fi' $'bash <<EOF\ngit worktree add ../x\nEOF'; do
+    bash_confere BLOQ "worktree: $c" "$c" "$tp2/skill.jsonl"
+done
+for c in 'env orca orchestration worker-start --spec x' 'bash -c "orca orchestration worker-start --spec x"' 'sh ~/.cache/orca-libera.sh --cria --worktree path:/x' \
+    '"$ORCA_CLI_COMMAND" orchestration worker-start --spec x' 'orca terminal create --worktree path:/x --command "claude --agent fluxo-orca:escritor"' \
+    "orca terminal create --command 'codex --model x'" 'orca terminal create --command=agy'; do
+    bash_confere BLOQ "despacho sem skill: $c" "$c" "$tp2/sem.jsonl"
+    bash_confere LIVRE "despacho com skill: $c" "$c" "$tp2/skill.jsonl"
+done
+for c in 'echo "git worktree add ../x"' "printf 'orca orchestration worker-start'" 'git commit -m "git worktree add bloqueado"' \
+    $'git commit -F - <<EOF\ngit worktree add e orchestration worker-start\nEOF' 'orca terminal create --command "htop"'; do
+    bash_confere LIVRE "só cita: $c" "$c" "$tp2/sem.jsonl"
+done
+TOOL=PowerShell bash_confere BLOQ 'PowerShell: worker-start sem skill' "$ws" "$tp2/sem.jsonl"
+TOOL=PowerShell bash_confere BLOQ 'PowerShell: git worktree add' 'git worktree add ../x' "$tp2/skill.jsonl"
+
+# Bash/PowerShell que grava em arquivo de produção: mesma regra do Edit (faixa rápida pedida, até 3 arquivos).
+wrepo=$(mktemp -d "$raiz/tests/.despacho.XXXXXX")  # fora de /tmp, que é livre por regra
+trap 'rm -rf "$wrepo"' EXIT
+git init -q "$wrepo" && (cd "$wrepo" && git config user.email t@t && git config user.name t && mkdir -p src tests && touch src/a.php src/b.php src/c.php && git add . && git commit -qm init)
+for c in $'cat > src/a.php <<EOF\n<?php echo 1;\nEOF' 'echo x >> src/a.php' 'printf x | tee src/b.php' 'cp /etc/hostname src/b.php' 'mv x.txt src/c.php' \
+    'install -m644 f src/x.php' 'git apply p.diff' 'patch -p1 < p.diff' 'dd if=/dev/zero of=src/a.php count=1' 'cd src && echo x > a.php' \
+    'bash -c "echo x > src/a.php"' "echo x > \"$wrepo/src/a.php\"" 'echo x &> src/a.php'; do
+    CWD=$wrepo bash_confere BLOQ "grava produção sem faixa: $c" "$c" "$tp2/sem.jsonl"
+done
+CWD=$wrepo bash_confere BLOQ 'grava produção sem transcript legível' 'echo x > src/a.php' "$tp2/nao-existe.jsonl"
+CWD=$wrepo TOOL=PowerShell bash_confere BLOQ 'PowerShell: Set-Content em produção' 'Set-Content -Path src/a.php -Value x' "$tp2/sem.jsonl"
+CWD=$wrepo TOOL=PowerShell bash_confere BLOQ 'PowerShell: redirecionamento em produção' 'echo x > src/a.php' "$tp2/sem.jsonl"
+for c in 'echo x > /tmp/a' 'echo x > ~/.cache/handoff/x/spec.md' '> ~/.cache/handoff/x/spec.md' 'git status > /dev/null' 'ls 2>&1 >/dev/null' \
+    'echo x > tests/a.php' 'echo x > README.md' 'git commit -m "a > src/a.php"' $'git commit -F - <<EOF\nfoo > src/a.php\nEOF' 'git apply --check p.diff' \
+    'cat src/a.php' 'php -r "echo 1;" > /tmp/saida'; do
+    CWD=$wrepo bash_confere LIVRE "não grava produção: $c" "$c" "$tp2/sem.jsonl"
+done
+CWD=$tp2 bash_confere LIVRE 'grava fora de repo git' 'echo x > a.php' "$tp2/sem.jsonl"
+CWD=$wrepo bash_confere LIVRE 'grava produção com faixa rápida (1º arquivo)' 'echo x > src/a.php' "$tp2/faixa.jsonl"
+(cd "$wrepo" && echo 1 > src/a.php && echo 1 > src/b.php && echo 1 > src/c.php)
+CWD=$wrepo bash_confere LIVRE 'com faixa: regravar um dos 3 já alterados' 'echo x > src/a.php' "$tp2/faixa.jsonl"
+CWD=$wrepo bash_confere BLOQ 'com faixa: 4º arquivo de produção por Bash' 'echo x > src/d.php' "$tp2/faixa.jsonl"
+CWD=$wrepo bash_confere BLOQ 'com faixa: git apply com 3 já alterados' 'git apply p.diff' "$tp2/faixa.jsonl"
+CWD=$wrepo bash_confere LIVRE 'worker grava produção por Bash' 'echo x > src/d.php' "$tp2/worker.jsonl"
+r=LIVRE; printf '{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"echo x > src/d.php"}}' "$wrepo" "$tp2/sem.jsonl" | ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+[ "$r" = LIVRE ] && ok 'LIVRE: Bash grava produção fora do Orca' || ruim 'Bash grava produção barrado fora do Orca'
+
+# Sem python3 no PATH: cada ramo mantém o comportamento anterior (filtro por palavras; Edit, escritor e despacho livres).
+nopy=$(mktemp -d)
+for b in bash cat grep sed head env git; do ln -s "$(command -v "$b")" "$nopy/$b"; done
+cp "$falso/orca" "$nopy/orca"
+semp() { # esperado descrição json
+    local r=LIVRE; printf '%s' "$3" | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$nopy" "$nopy/bash" "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: sem python3: $2"; else ruim "esperado $1, veio $r: sem python3: $2"; fi
+}
+semp LIVRE 'general-purpose sem palavra-chave' '{"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","prompt":"faça X"}}'
+semp BLOQ 'general-purpose com palavra-chave' '{"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","prompt":"implemente X"}}'
+semp LIVRE 'escritor' '{"tool_name":"Agent","tool_input":{"subagent_type":"fluxo-orca:escritor","prompt":"faça X"}}'
+semp BLOQ 'Fable' '{"tool_name":"Agent","tool_input":{"subagent_type":"Plan","model":"fable","prompt":"X"}}'
+semp LIVRE 'Edit de produção' "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$wrepo/src/d.php\"}}"
+semp LIVRE 'worker-start' '{"tool_name":"Bash","tool_input":{"command":"orca orchestration worker-start --spec x"}}'
+rm -rf "$nopy" "$tp2"
 
 # Faixa rápida (Edit/Write): até 3 arquivos de produção ok; 4º bloqueado no coordenador no Orca; worker e fora do Orca livres.
 repo=$(mktemp -d)
