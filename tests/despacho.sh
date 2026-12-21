@@ -158,6 +158,53 @@ for c in 'echo x > /tmp/a' 'echo x > ~/.cache/handoff/x/spec.md' '> ~/.cache/han
     CWD=$wrepo bash_confere LIVRE "não grava produção: $c" "$c" "$tp2/sem.jsonl"
 done
 CWD=$tp2 bash_confere LIVRE 'grava fora de repo git' 'echo x > a.php' "$tp2/sem.jsonl"
+
+# Rodada 2: negação depois da expressão, vírgula separa orações.
+texto_caso BLOQ 'negação depois: faixa rápida não, use worker' 'faixa rápida não, use worker'
+texto_caso BLOQ 'negação depois: Faixa rápida: não' 'Faixa rápida: não'
+texto_caso BLOQ 'negação depois: faixa rápida nunca' 'faixa rápida nunca'
+texto_caso LIVRE 'vírgula separa: não precisa de board, faça na faixa rápida' 'não precisa de board, faça na faixa rápida'
+{ echo "$ask_tu"; res toolu_ask 'User has answered your questions: "Como seguir?"="Faixa rápida não". You can now continue.'; } > "$tp2/ask-pos.jsonl"
+faixa_caso BLOQ 'AskUserQuestion: faixa rápida não' "$tp2/ask-pos.jsonl"
+# << entre aspas não abre heredoc; substituição por crase e $( ) é analisada.
+bash_confere BLOQ 'echo "<<X" e git worktree add na linha seguinte' $'echo "<<X"\ngit worktree add ../w\nX' "$tp2/skill.jsonl"
+bash_confere BLOQ 'echo "<<X" e worker-start na linha seguinte' $'echo "<<X"\norca orchestration worker-start --spec x' "$tp2/sem.jsonl"
+bash_confere BLOQ 'eval com git worktree add' 'eval "git worktree add ../w"' "$tp2/skill.jsonl"
+bash_confere BLOQ 'heredoc sem terminador: resto analisado' $'cat <<X\ngit worktree add ../w' "$tp2/skill.jsonl"
+bash_confere LIVRE 'commit com $(cat <<EOF) citando comandos' $'git commit -m "$(cat <<\'EOF\'\n- git worktree add e cp x src/a.php\nEOF\n)"' "$tp2/sem.jsonl"
+bash_confere LIVRE 'terminal create com claude /usage' 'orca terminal create --command "claude /usage"' "$tp2/sem.jsonl"
+bash_confere BLOQ 'terminal create com claude /usage e outro agente' 'orca terminal create --command "claude /usage; claude --agent x"' "$tp2/sem.jsonl"
+for c in 'rm src/a.php' 'rm -rf src' 'truncate -s 0 src/a.php' 'ln -sf /etc/hostname src/a.php' 'ln -s x src/novo.php' 'rsync -a /tmp/x/ src/' \
+    "python3 -c \"open('src/a.php','w').write('x')\"" "python -c \"open('src/b.php', mode='a')\"" "python3 -c \"from pathlib import Path; Path('src/c.php').write_text('x')\"" \
+    'echo `cp x src/a.php`' 'echo "$(cp x src/a.php)"' 'x=$(rm src/a.php)' $'cat <<EOF\n$(rm src/a.php)\nEOF'; do
+    CWD=$wrepo bash_confere BLOQ "grava/apaga produção sem faixa: $c" "$c" "$tp2/sem.jsonl"
+done
+for c in 'git diff > revisao.diff' '~/.agents/bin/agent-pool test -- bash tests/despacho.sh > saida.log 2>&1' 'git log > hist.out' 'git format-patch -1 --stdout > x.patch' \
+    'rm saida.log' "python3 -c \"open('/tmp/x','w')\"" "python3 -c \"print(open('src/a.php').read())\"" $'cat <<\'EOF\'\n$(rm src/a.php)\nEOF' "echo '\$(rm src/a.php)'"; do
+    CWD=$wrepo bash_confere LIVRE "não grava produção: $c" "$c" "$tp2/sem.jsonl"
+done
+(cd "$wrepo" && echo a > conf.yml && git add conf.yml && git commit -qm conf)
+CWD=$wrepo bash_confere BLOQ 'config versionada conta como produção' 'echo x > conf.yml' "$tp2/sem.jsonl"
+CWD=$wrepo bash_confere LIVRE 'config não versionada fica livre' 'echo x > nova.yml' "$tp2/sem.jsonl"
+# Erro interno do Python bloqueia no Orca (Bash e Edit); worker e fora do Orca seguem livres.
+erro_caso() { # esperado descrição json [TERM_PROGRAM]
+    local r=LIVRE; printf '%s' "$3" | env ORCA_CLI_COMMAND= TERM_PROGRAM="${4:-Orca}" PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2"; fi
+}
+nul='{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"echo x > src/a\\u0000.php"}}'
+erro_caso BLOQ 'NUL no caminho (Bash)' "$(printf "$nul" "$wrepo" "$tp2/sem.jsonl")"
+erro_caso LIVRE 'NUL no caminho fora do Orca' "$(printf "$nul" "$wrepo" "$tp2/sem.jsonl")" zed
+erro_caso LIVRE 'NUL no caminho em worker' "$(printf "$nul" "$wrepo" "$tp2/worker.jsonl")"
+erro_caso BLOQ 'JSON inesperado: cwd numérico (Bash)' "{\"tool_name\":\"Bash\",\"cwd\":5,\"transcript_path\":\"$tp2/sem.jsonl\",\"tool_input\":{\"command\":\"echo x > src/a.php\"}}"
+erro_caso BLOQ 'JSON inesperado: cwd numérico (Edit)' "{\"tool_name\":\"Edit\",\"cwd\":5,\"transcript_path\":\"$tp2/sem.jsonl\",\"tool_input\":{\"file_path\":\"src/a.php\"}}"
+erro_caso BLOQ 'NUL no caminho (Write)' "{\"tool_name\":\"Write\",\"transcript_path\":\"$tp2/sem.jsonl\",\"tool_input\":{\"file_path\":\"$wrepo/src/a\\u0000.php\"}}"
+printf "$nul" "$wrepo" "$tp2/sem.jsonl" | "${orca[@]}" bash "$HOOK" 2>&1 >/dev/null | grep -q '^Hook despacho-orca não conseguiu verificar a chamada (.*Não reformule' \
+    && ok 'mensagem de erro interno com anti-contorno' || ruim 'mensagem de erro interno ausente'
+lento=$(mktemp -d); printf '#!/bin/sh\nexec sleep 5\n' > "$lento/git"; chmod +x "$lento/git"
+r=LIVRE; printf '{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"echo x > src/z.cfg"}}' "$wrepo" "$tp2/sem.jsonl" \
+    | ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$lento:$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+[ "$r" = BLOQ ] && ok 'BLOQ: timeout do git' || ruim 'timeout do git liberou'
+rm -rf "$lento"
 CWD=$wrepo bash_confere LIVRE 'grava produção com faixa rápida (1º arquivo)' 'echo x > src/a.php' "$tp2/faixa.jsonl"
 (cd "$wrepo" && echo 1 > src/a.php && echo 1 > src/b.php && echo 1 > src/c.php)
 CWD=$wrepo bash_confere LIVRE 'com faixa: regravar um dos 3 já alterados' 'echo x > src/a.php' "$tp2/faixa.jsonl"
