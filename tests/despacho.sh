@@ -19,6 +19,8 @@ confere LIVRE 'Explore com haiku' '{"subagent_type":"Explore","model":"haiku","p
 confere LIVRE 'Plan sem model' '{"subagent_type":"Plan","prompt":"planeje X"}'
 confere LIVRE 'claude-code-guide' '{"subagent_type":"claude-code-guide","prompt":"como faço X"}'
 confere BLOQ 'Fable' '{"subagent_type":"Plan","model":"fable","prompt":"planeje X"}'
+r=LIVRE; printf '{"tool_name":"Bash","model":"claude-fable-5-2","tool_input":{"command":"ls"}}' | bash "$raiz/hooks/despacho-orca.sh" 2>/dev/null; [ $? = 2 ] && r=BLOQ
+[ "$r" = LIVRE ] && ok 'LIVRE: sessão em Fable fora do tool_input' || ruim 'sessão em Fable barrada pelo campo model da sessão'
 
 # Trabalho de escrita: bloqueado só num terminal do Orca no ar (orca falso no PATH).
 falso=$(mktemp -d); printf '#!/bin/sh\nexit 0\n' > "$falso/orca"; chmod +x "$falso/orca"
