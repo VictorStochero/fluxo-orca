@@ -113,9 +113,9 @@ def eh_worker_orca(text):
             pass
     return True
 def _afirma_faixa(t):
-    # Pedido é um trecho (entre , . ; ! e quebra de linha) com "faixa rápida" e nenhuma negação. ":" e "?" não separam: "Faixa rápida: não".
+    # Pedido é um trecho com "faixa rápida" e nenhuma negação. Só vírgula e ponto separam: "Não usar:\n- faixa rápida" é um trecho só.
     # Trecho seguinte curto (até 3 palavras) que começa por negação responde ao anterior: "faixa rápida, não agora".
-    trechos = [(s, p) for s in re.split(r"[,.;!\n]", unicodedata.normalize("NFC", t)) if (p := re.findall(r"[^\W_]+", s.lower()))]
+    trechos = [(s, p) for s in re.split(r"[,.]",unicodedata.normalize("NFC", t)) if (p := re.findall(r"[^\W_]+", s.lower()))]
     for (trecho, pal), (_, prox) in zip(trechos, trechos[1:] + [("", [])]):
         if FAIXA_RE.search(trecho) and not NEGACAO & set(pal) and not (len(prox) <= 3 and NEGACAO & set(prox[:1])): return True
     return False

@@ -96,16 +96,18 @@ texto_caso() { # esperado descrição texto-do-dono
 texto_caso BLOQ 'task-notification citando faixa rápida' $'<task-notification>\n<result>a skill delegacao diz que faixa rápida é até 3 arquivos</result>\n</task-notification>'
 texto_caso BLOQ 'task-notification sem fechamento' '<task-notification> resultado: faixa rápida'
 texto_caso BLOQ 'saída de comando local citando faixa rápida' '<local-command-stdout>faixa rápida</local-command-stdout>'
-# Pedido = trecho (entre , . ; ! e quebra de linha) com "faixa rápida" e sem nenhuma negação.
+# Pedido = trecho (entre vírgulas ou pontos) com "faixa rápida" e sem nenhuma negação.
 for c in 'faça na faixa rápida' 'pode ir de faixa rapida' 'vai de faixa rápida, não precisa de board' 'não precisa de board, faça na faixa rápida' \
-    'não precisa de board. Faça na faixa rápida' 'sem board; faixa rápida' $'não abra PR\nfaixa rápida'; do
+    'não precisa de board. Faça na faixa rápida' $'corrige o botão\nfaixa rápida' 'Faixa rápida!'; do
     texto_caso LIVRE "pedido: $c" "$c"
 done
 for c in 'não use faixa rápida' 'nao quero que você use faixa rapida' 'sem faixa rápida' 'nada de faixa rápida aqui' 'nunca vá de faixa rápida nisso' \
     'evite a faixa rápida' 'melhor evitar faixa rápida' 'jamais faixa rápida nessa tarefa' 'faixa rápida não, use worker' 'Faixa rápida: não' 'faixa rápida? não' \
     'faixa rápida não agora' 'faixa rápida nunca mais' 'faixa rápida não use worker' 'vai de faixa rápida não precisa de board' 'FAIXA RÁPIDA NÃO' \
     'faixa rápida _não_' $'na\u0303o use faixa rápida' 'faixa rápida, não' 'Faixa rápida. Não.' 'faixa rápida, não agora' 'faixa rápida, nunca mais' \
-    'faixa rápida, sem isso' $'faixa rápida...\n\nnão' 'nem faixa rápida' 'nenhuma faixa rápida' 'faixa rápida proibida' 'dispenso faixa rápida'; do
+    'faixa rápida, sem isso' $'faixa rápida...\n\nnão' 'nem faixa rápida' 'nenhuma faixa rápida' 'faixa rápida proibida' 'dispenso faixa rápida' \
+    $'Não usar:\n- faixa rápida' $'Proibido:\n\n- faixa rápida' $'não use\nfaixa rápida' 'não use nesta tarefa; faixa rápida' 'não use faixa rápida!' \
+    'sem board; faixa rápida' $'não abra PR\nfaixa rápida'; do
     texto_caso BLOQ "negação: $c" "$c"
 done
 ask_tu='{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_ask","name":"AskUserQuestion","input":{}}]}}'
