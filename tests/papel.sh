@@ -112,7 +112,7 @@ it's
 confere LIVRE "\$'…'" "$ws --spec \$'faça X'"
 confere LIVRE "\$'…\\'…' que o shlex corta" "$ws --spec \$'Papel: escritor\\nit\\'s'"
 confere LIVRE "aspas simples com '\\''" "$ws --spec 'faça d'\\''água'"
-confere LIVRE 'concatenação' "$ws --spec 'faça '\"$X\""
+confere LIVRE 'concatenação com variável' "$ws --spec 'faça '\"\$X\""
 confere LIVRE 'arquivo regravado no mesmo comando' "cat > $tmp/sem.md <<'EOF'
 Papel: revisor
 EOF
@@ -295,6 +295,53 @@ for antes in "$ap status |" "$ap status ||" "$ap status &" "$ap status > $tmp/x 
     confere LIVRE "spec: incerto depois de ${antes//"$tmp"/}" "$antes $ws --spec-file $tmp/sem.md"
     entrega LIVRE "corpo: incerto depois de ${antes//"$tmp"/}" "$antes $feito --body-file $tmp/nada.md"
 done
+
+echo "== matriz: aspas x caractere, num argumento antes do arquivo"
+# Entre aspas simples ou escapado o caractere é texto e a trava confere; entre aspas duplas só a crase e o $( ) agem.
+m() { # aspas esperado-despacho esperado-guarda argumento
+    confere "$2" "matriz spec: $1 $n" "$ws --task-title $4 --spec-file $tmp/sem.md"
+    confere "$2" "matriz corpo: $1 $n" "$feito --subject $4 --body-file $tmp/nada.md" "$W"
+    guarda "$3" "matriz corpo: $1 $n" "$feito --subject $4 --body-file $tmp/nada.md"
+}
+cru=('#1' '`x`' '$(x)' 'a;b' 'a&&b' 'a|b' 'a>b' $'a\nb')
+esc=('\#1' '\`x\`' '\$\(x\)' 'a\;b' 'a\&\&b' 'a\|b' 'a\>b' $'a\\\nb')
+dup=(BLOQ LIVRE LIVRE BLOQ BLOQ BLOQ BLOQ BLOQ)
+gesc=(BLOQ BLOQ BLOQ LIVRE LIVRE LIVRE BLOQ LIVRE)  # o separador de comandos da guarda ignora a barra: passa
+for k in "${!cru[@]}"; do
+    c=${cru[k]}; n=${c//$'\n'/\\n}
+    m simples BLOQ BLOQ "'t $c'"
+    m duplas "${dup[k]}" "${dup[k]}" "\"t $c\""
+    m escapado BLOQ "${gesc[k]}" "${esc[k]}"
+done
+# Sem aspas o caractere age: entre um comando anterior e o despacho.
+for e in 'BLOQ orca status;' 'BLOQ orca status &&' 'LIVRE orca status |' "LIVRE orca status > $tmp/x;" $'BLOQ orca status\n' \
+    $'BLOQ # nota #1\n' 'LIVRE x=`date`;' 'LIVRE x=$(date);'; do
+    n=${e#* }; n=${n//$'\n'/\\n}
+    confere "${e%% *}" "matriz spec: sem aspas ${n//"$tmp"/}" "${e#* } $ws --spec-file $tmp/sem.md"
+    entrega "${e%% *}" "matriz corpo: sem aspas ${n//"$tmp"/}" "${e#* } $feito --body-file $tmp/nada.md"
+done
+confere BLOQ 'comentário no fim da linha' "$ws --spec-file $tmp/sem.md # can't"
+confere LIVRE "\$'…\\'' não esconde um comando" "echo \$'a\\'' ; ./gera.sh \$'b\\'' && $ws --spec-file $tmp/sem.md"
+confere LIVRE "\$'…' com \\' entre dois orca" "orca x \$'a\\'' ; ./gera.sh ; orca y \\' && $ws --spec-file $tmp/sem.md"
+confere BLOQ "\$'…' antes, sem comando escondido" "orca x \$'a\\'b' && $ws --spec-file $tmp/sem.md"
+
+echo "== mesmo nome, cd e texto que parece flag"
+mkdir "$tmp/a" "$tmp/b"; printf 'Papel: revisor\n' > "$tmp/a/spec.md"; printf 'x\n' > "$tmp/b/spec.md"
+confere BLOQ 'dois spec.md: o 2º sem Papel' "$ws --spec-file $tmp/a/spec.md && $ws --spec-file $tmp/b/spec.md"
+confere BLOQ 'dois spec.md: o 1º sem Papel' "$ws --spec-file $tmp/b/spec.md && $ws --spec-file $tmp/a/spec.md"
+entrega BLOQ '--report-path igual ao --body-file' "$feito --body-file $tmp/nada.md --report-path $tmp/nada.md"
+confere LIVRE 'cd antes, arquivo relativo: incerto' "cd b && $ws --spec-file spec.md"
+confere BLOQ 'cd antes, arquivo absoluto: confere' "cd \"\$D\" && $ws --spec-file $tmp/sem.md"
+confere BLOQ 'cd depois não conta' "$ws --spec-file sem.md && cd b"
+entrega BLOQ 'cd afeta só o relativo do mesmo comando' "cd b && $feito --body-file $tmp/nada.md"
+confere BLOQ 'saída para outro arquivo' "$ws --spec-file $tmp/sem.md --json > $tmp/out.json"
+for depois in "> $tmp/sem.md" '> "$F"' "| tee $tmp/sem.md" "&& rm $tmp/sem.md"; do
+    confere LIVRE "mesmo arquivo depois: ${depois//"$tmp"/}" "$ws --spec-file $tmp/sem.md $depois"
+done
+confere LIVRE 'HOME trocado antes' "HOME=/x; $ws --spec-file ~/sem.md"
+entrega BLOQ '--outcome failed só citado' "$feito --subject 'sem --outcome failed' --body 'x'"
+entrega BLOQ '--body só citado' "$feito --subject 'falta --body'"
+confere BLOQ "--spec em aspas simples concatenadas" "$ws --spec 'faça ''X'"
 
 echo "== falha do papel.py não libera o que outra guarda nega"
 falha() { # descrição corpo-da-função

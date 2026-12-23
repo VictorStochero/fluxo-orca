@@ -1,12 +1,17 @@
 # Travas do spec (worker-start) e da entrega (worker_done), usadas por despacho-orca.sh e guarda-externos.sh.
-# args: palavras de um comando do nível de cima, já separado; bruto: o comando inteiro, como foi escrito.
+# args: palavras de um comando do nível de cima; cwd: onde a linha começa; bruto: a linha inteira, como foi escrita.
 # Só barra com o texto integral e certo em mãos: o que não se lê com certeza passa, e erro (Orca fora, JSON inesperado) também.
 # As duas funções devolvem a mensagem de bloqueio ou None.
-import hashlib, json, os, re, shlex, subprocess, time, unicodedata
+import hashlib, json, os, re, subprocess, time, unicodedata
 
 PAPEIS = "escritor|revisor|auditor|verificador|segunda-opiniao|consulta|mecanico"
 SECOES = ("Comportamento final", "Fora do escopo", "Casos")
-MUDA_DIR = re.compile(r"(?:^|[\s;&|({])(?:cd|pushd|popd|chdir|sl|set-location|push-location)(?=$|[\s;&|])", re.I)
+# Lexemas do shell, na ordem em que valem; # só abre comentário no começo de uma palavra.
+LEX = re.compile("|".join((
+    r"(?P<cont>\\\r?\n)", r"(?P<sp>[ \t\r]+)", r"(?P<com>(?<![^ \t\r\n;&|()<>])(?<!\\[ \t])#[^\n]*)", r"(?P<op>[;&|()<>\n]+)",
+    r"(?P<sq>'[^']*')", r'(?P<dq>"(?:\\.|[^"\\])*")', r"(?P<esc>\\.)", r"(?P<sub>\$\(|`)",
+    r"(?P<ansi>\$'(?:\\.|[^'\\])*')",  # no $'…' o \' não fecha a string; o valor nunca é literal
+    r"""(?P<txt>[^ \t\r\n;&|()<>'"\\`$]+|\$)""", r"(?P<ruim>.)")), re.S)
 
 
 def _norm(t):
@@ -46,69 +51,77 @@ def _orca(*args):
     return json.loads(r.stdout)["result"]
 
 
-def _literal(flag, v, bruto):
-    # Certo = depois da flag o comando traz o valor inteiro: entre aspas simples, ou sem nada que o shell expanda.
-    formas = [f"'{v}'"]
-    if not re.search(r"[$`\\]", v):
-        formas.append(f'"{v}"')
-        if not re.search(r"\s", v):
-            formas.append(v)
-    return any(re.search(re.escape(flag) + r"(?:=|\s+)" + re.escape(f) + r"(?=$|[\s;&|)<>])", bruto) for f in formas)
+def _tokens(bruto):
+    # (tokens, roda): palavra é (valor, literal) e operador é (sinal, None); roda = há crase, $( ) ou <( ) ativos.
+    # Aspas que não fecham: None. O " \n" do fim fecha a última palavra e o último comando.
+    toks, roda, pal = [], False, None
+    for m in LEX.finditer(bruto + " \n"):
+        g, t = m.lastgroup, m.group()
+        if g == "ruim":
+            return None
+        if g in ("sp", "com", "op"):
+            toks += ([pal] if pal else []) + ([(t, None)] if g == "op" else [])
+            pal, roda = None, roda or g == "op" and ("<(" in t or ">(" in t)
+        elif g != "cont":
+            v = t[1:-1] if g in ("sq", "dq") else t[-1] if g == "esc" else t
+            livre = g == "sq" or g == "txt" and t != "$" or g == "dq" and not re.search(r"[$`\\]", v)
+            roda = roda or g == "sub" or g == "dq" and bool(re.search(r"\$\(|`", re.sub(r"\\.", "", v, flags=re.S)))
+            v = re.sub(r'\\([\\"$`])|\\\n', r"\1", v) if g == "dq" else v
+            pal = (pal[0] + v, pal[1] and livre) if pal else (v, livre)
+    return toks, roda
 
 
-def _nao_grava(palavras):
-    # cd, orca e a reserva/consulta do agent-pool (parte do despacho normal) não regravam o spec; redirecionar pode.
-    if any(set(p) <= set("<>&|") and set(p) & set("<>") for p in palavras):
-        return False
-    ini = next((k for k, p in enumerate(palavras) if not re.match(r"\w+=", p)), len(palavras))
-    if ini == len(palavras):
-        return True
-    cmd, args = palavras[ini].replace("\\", "/"), palavras[ini + 1:]
-    if re.sub(r"\.(exe|cmd)$", "", cmd.split("/")[-1]) in ("cd", "orca", "orca-ide") or "ORCA_CLI_COMMAND" in cmd:
-        return True
-    return bool(re.fullmatch(r"(?:~|\$HOME|\$\{HOME\}|(?:[A-Za-z]:)?(?:/[^/]+)*)/\.agents/bin/agent-pool(?:\.cmd)?", cmd)
-                and (args[:1] in (["writer"], ["status"]) or args[:1] == ["slot"] and args[1:2] in (["take"], ["swap"], ["release"], ["free"])))
-
-
-def _disco_vale(arq, bruto):
-    # Antes do comando que lê o arquivo só pode rodar o que não o regrava, ligado por && , ; ou quebra de linha.
-    # Comentário também é incerto: apóstrofos em dois deles formam uma "string" que esconde o comando do meio.
-    if re.search(r"\$\(|`|[<>]\(|(?:^|[\s;&|(])#", bruto):
-        return False
-    lex = shlex.shlex(bruto.replace("\\\n", " "), posix=True, punctuation_chars=";&|()<>\n")
-    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
-    try:
-        palavras = list(lex)
-    except ValueError:
-        return False
-    trecho = []
-    for p in palavras + [";"]:
-        if p == arq or p.endswith("=" + arq):
-            return True
-        if not (p and set(p) <= set(";&|()\n")):
-            trecho.append(p)
+def _caminho(flag, arq, cwd, toks):
+    # O arquivo que o 1º orca com a flag vai ler. None se a linha pode regravá-lo antes ou ao mesmo tempo.
+    nome, lido, mudou, trecho = os.path.basename(arq), None, False, []
+    for sinal, livre in toks:
+        if livre is not None or "<" in sinal or ">" in sinal:
+            trecho.append((sinal, livre))
             continue
-        # Pipe, ||, & e parênteses ficam incertos.
-        if p.replace("\n", "") not in ("&&", ";", "") or not _nao_grava(trecho):
-            return False
+        palavras = [p for p, l in trecho if l is not None]
+        # Atribuições da frente não contam; HOME= conta como comando, pois muda o ~.
+        ini = next((k for k, p in enumerate(palavras) if not re.match(r"(?!HOME=)\w+=", p)), len(palavras))
+        cmd, args = palavras[ini].replace("\\", "/") if ini < len(palavras) else "", palavras[ini + 1:]
+        prog = "orca" if "ORCA_CLI_COMMAND" in cmd else re.sub(r"(-ide)?(\.exe|\.cmd)?$", "", cmd.split("/")[-1])
+        if not lido and "orchestration" in palavras and _valor(palavras, flag) == arq:
+            lido = os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", arq))
+            # Incerto: relativo depois de cd, ou saída do próprio comando para o arquivo (ou para nome ainda por expandir).
+            if mudou and not os.path.isabs(lido) or any(
+                    l is None and ">" in op and (not alvo[1] or os.path.basename(alvo[0]) == nome)
+                    for (op, l), alvo in zip(trecho, trecho[1:])):
+                return None
+            lido = os.path.join(cwd, lido)
+        elif lido:
+            if prog != "orca" and any(os.path.basename(p.split("=", 1)[-1]) == nome for p in palavras):
+                return None
+        else:
+            # Antes, só o que não regrava o spec (cd, orca, reserva/consulta do agent-pool), sem redirecionar, com && ou ; .
+            pool = (re.fullmatch(r"(?:~|\$HOME|\$\{HOME\}|(?:[A-Za-z]:)?(?:/[^/]+)*)/\.agents/bin/agent-pool(?:\.cmd)?", cmd)
+                    and (args[:1] in (["writer"], ["status"])
+                         or args[:1] == ["slot"] and args[1:2] in (["take"], ["swap"], ["release"], ["free"])))
+            if (sinal.replace("\n", "") not in ("&&", ";", "") or any(l is None for _, l in trecho)
+                    or not (not cmd or prog in ("cd", "orca") or pool)):
+                return None
+            mudou = mudou or prog == "cd"
         trecho = []
-    return False
+    return lido
 
 
-def _texto(args, flag, cwd, bruto):
+def _texto(args, flag, cwd, lido):
     # Texto de --spec/--body, ou do arquivo em --spec-file/--body-file. None = não dá para ter certeza do que será enviado.
+    if not lido:
+        return None
+    toks, roda = lido
     v = _valor(args, flag)
     if v is not None:
-        return v if _literal(flag, v, bruto) else None
+        # Certo = o comando traz o valor inteiro depois da flag, sem nada que o shell expanda.
+        certo = (f"{flag}={v}", True) in toks or any(a[0] == flag and b == (v, True) for a, b in zip(toks, toks[1:]))
+        return v if certo else None
     arq = _valor(args, flag + "-file")
-    # Nome que aparece de novo no comando pode estar sendo gravado nele: o que está no disco não vale.
-    if not arq or arq == "-" or bruto.count(os.path.basename(arq)) != 1 or not _disco_vale(arq, bruto):
-        return None
-    arq = os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", arq))
-    if not os.path.isabs(arq) and MUDA_DIR.search(bruto):
+    caminho = arq and arq != "-" and not roda and _caminho(flag + "-file", arq, cwd, toks)
+    if not caminho:
         return None
     try:
-        caminho = os.path.join(cwd, arq)
         # Só arquivo comum: /dev e /proc são do processo do hook (o stdin dele, não o do comando), e abrir FIFO o prende.
         if re.match(r"/(dev|proc)/", os.path.abspath(caminho)) or not os.path.isfile(caminho):
             return None
@@ -153,7 +166,7 @@ def falta_no_spec(args, cwd, bruto):
             tasks = _orca("task-list", "--full", *(["--run", run] if run else []))["tasks"]
             spec = next((t.get("spec") for t in tasks if t.get("id") == task), None)
         else:
-            spec = _texto(args, "--spec", cwd, bruto)
+            spec = _texto(args, "--spec", cwd, _tokens(bruto))
         if spec is None:
             return None
         papel = _papel(spec)
@@ -175,14 +188,15 @@ def falta_no_spec(args, cwd, bruto):
 
 def falta_na_entrega(args, cwd, bruto):
     try:
-        if not _verbo(args, "send") or _valor(args, "--type") != "worker_done" or re.search(r"--outcome[= ]+[\"']?failed", bruto):
+        if not _verbo(args, "send") or _valor(args, "--type") != "worker_done" or _valor(args, "--outcome") == "failed":
             return None
         did = _valor(args, "--dispatch-id") or ""
         if not re.fullmatch(r"ctx_\w+", did):
             return None
-        corpo = _texto(args, "--body", cwd, bruto)
-        # Sem corpo é certo só quando o comando não traz --body nenhum (aspas quebradas podem engolir a flag).
-        if corpo is None and "--body" not in bruto:
+        lido = _tokens(bruto)
+        corpo = _texto(args, "--body", cwd, lido)
+        # Sem corpo é certo só quando o comando não traz palavra --body nenhuma.
+        if corpo is None and lido and not any(l is not None and p.startswith("--body") for p, l in lido[0]):
             corpo = ""
         if corpo is None or _tem(_norm(corpo), "evidencias?(?: por item)?"):
             return None
