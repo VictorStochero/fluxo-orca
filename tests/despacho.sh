@@ -269,6 +269,25 @@ sub_confere() { # esperado agent_type descrição
 }
 sub_confere LIVRE 'fluxo-orca:escritor' '4º arquivo liberado para o subagente escritor'
 sub_confere BLOQ 'general-purpose' '4º arquivo bloqueado para outro subagente'
+
+# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo e não vale enquanto houver outro.
+cat > "$falso/orca" <<'EOF'
+#!/bin/sh
+case "$*" in
+    *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_eu"}}' ;;
+    *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro"}}' ;;
+esac
+EOF
+entrada() { printf '{"type":"user",%s"message":{"content":"--dispatch-id %s"}}\n' "$2" "$1"; }
+{ entrada ctx_aaa; entrada ctx_bbb; entrada ctx_aaa '"isCompactSummary":true,'; } > "$tpdir/compacta.jsonl"
+entrada ctx_bbb '"isCompactSummary":true,' > "$tpdir/resumo.jsonl"
+entrada ctx_aaa '"isCompactSummary":true,' > "$tpdir/resumo-outro.jsonl"
+resumo_confere() { # esperado transcript descrição
+    ORCA_TERMINAL_HANDLE=term_eu ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere "$1" "$tpdir/$2" "$repo/src/d.php" "$3"
+}
+resumo_confere LIVRE compacta.jsonl 'worker reaberto: resumo com dispatch antigo não vale sobre o novo'
+resumo_confere LIVRE resumo.jsonl 'só o resumo, com o dispatch deste terminal'
+resumo_confere BLOQ resumo-outro.jsonl 'só o resumo, com dispatch de outro terminal'
 rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

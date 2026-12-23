@@ -1,6 +1,6 @@
 # Padrão do escritor (vale para todo spec de escritor)
 
-A auditoria só confere; quem acerta a arquitetura e os padrões é o escritor, antes de escrever. Cada commit depois do `worker_done` custa uma auditoria completa. O coordenador copia este texto (ou aponta para ele) em todo spec de escritor, no começo.
+A auditoria só confere; quem acerta a arquitetura e os padrões é o escritor, antes de escrever. Cada reprovação custa outra rodada de auditoria. O coordenador copia este texto (ou aponta para ele) em todo spec de escritor, no começo.
 
 ## Antes do código
 1. Ler a página do guia de arquitetura do projeto (`wiki/`, `docs/` ou `doc/` + `arquitetura`: índice e as páginas que o assunto toca) e listar as regras que valem para a tarefa. O guia vence o código vizinho.
@@ -13,10 +13,13 @@ A auditoria só confere; quem acerta a arquitetura e os padrões é o escritor, 
 - Arquivo novo ou reescrito entra no analisador estático do projeto, se ele mantém uma lista (ex.: `phpstan-refatoracao.neon`).
 - Todo teste de correção falha sem a correção; teste não depende de autoincrement nem de ordem de execução.
 - Corrigir TUDO o que a conferência achar numa rodada só.
+- Os que mais reprovam: **correção** (ponytail P1: vazio, zero, nulo, chamadores da função alterada); **navegador** (entrega E4: cada tela tocada com perfil real, antes × depois, ação exercitada, evidência no relatório); **enxugamento** (P6: código morto, helper que já existe, abstração sem segundo uso).
 - Listar no `worker_done` o que foi conferido contra os critérios.
 
 ## Hook barrou: obedecer
 Hook existe para ser obedecido. Se um hook negar uma ação (por exemplo, guia de arquitetura não lido), PARE: cumpra o pré-requisito que ele pede (ler o guia, carregar a skill) ou use o `ask`. Nunca refaça a mesma edição por outro caminho (script, `sed`, heredoc, outra ferramenta) nem desative, edite ou contorne o hook. Contornar é falha grave e se relata no `worker_done` como tal. Para criar ou editar arquivo, usar as ferramentas de edição, não heredoc.
 
 ## Correção depois da auditoria
+Antes do novo `worker_done`, conferir também o que a própria correção mexeu (chamadores, testes, enxugamento) e rodar só os testes tocados por ela.
+
 O coordenador junta TODOS os achados (auditor principal, segurança e decisões do dono) e manda numa mensagem só; reaudita só depois da correção completa, e só o que mudou. Terminal de worker concluído que mostrar "No conversation found with session ID" não retoma a sessão: o coordenador abre um escritor novo com um spec de retomada (worktree, HEAD, arquivo de correções, as regras acima).
