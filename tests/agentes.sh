@@ -103,15 +103,17 @@ contem 'codex: ssh em sessão humana devolve ask' '"permissionDecision":"ask"' "
 saida_codex_ssh_w=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$tp_worker" | bash "$HOME/.cache/guarda-externos.sh" codex)
 contem 'codex: ssh em worker devolve deny' '"permissionDecision":"deny"' "$saida_codex_ssh_w"
 
-# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo; só vale se não houver outro.
+# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo. O Orca decide: na guarda o mais novo
+# vale como antes e um anterior só se for deste terminal e estiver em andamento; o fim-worker cobra o em andamento.
 mkdir -p "$tmp/orca-resumo"
 cat > "$tmp/orca-resumo/orca" <<'E'
 #!/bin/sh
+dono() { printf '{"ok":true,"result":{"dispatch":{"assigneeHandle":"%s","status":"%s"}}}\n' "$1" "$2"; }
 case "$*" in
-    *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_t","status":"running"}}' ;;
-    *"--dispatch ctx_ddd"*) echo '{"ok":true,"result":{"assigneeHandle":"term_t","status":"completed"}}' ;;
-    *"--dispatch ctx_eee"*) echo '{"ok":true,"result":{"assigneeHandle":"term_t","status":"stopped"}}' ;;
-    *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro","status":"completed"}}' ;;
+    *"--dispatch ctx_bbb"*) dono term_t dispatched ;;
+    *"--dispatch ctx_ddd"*) dono term_t completed ;;
+    *"--dispatch ctx_eee"*) dono term_t failed ;;
+    *worker-show*) dono term_outro completed ;;
 esac
 E
 chmod +x "$tmp/orca-resumo/orca"
@@ -174,6 +176,35 @@ for t in compacta resumo ferramenta encerrado; do
     saida=$(printf '{"transcript_path":"%s"}' "$tmp/$t.jsonl" | PATH="$tmp/orca-resumo:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh")
     contem "fim-worker: cobra o dispatch vigente ($t)" 'dispatch ctx_bbb' "$saida"
 done
+
+# Matriz estado x posição (orca-estados.sh) na guarda e no fim-worker. "anterior": o mais novo é de outro terminal.
+mkdir -p "$tmp/orca-estados"
+cp "$raiz/tests/orca-estados.sh" "$tmp/orca-estados/orca"; chmod +x "$tmp/orca-estados/orca"
+no_orca() { ORCA_TERMINAL_HANDLE=term_eu ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-estados:$PATH" bash "$@"; }
+matriz_confere() { # estado posição transcript decisão-da-guarda cobra(sim|nao) id
+    saida=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$3" | no_orca "$HOME/.cache/guarda-externos.sh" codex)
+    contem "matriz guarda: $1, $2" "\"permissionDecision\":\"$4\"" "$saida"
+    saida=$(printf '{"transcript_path":"%s"}' "$3" | no_orca "$HOME/.cache/fim-worker.sh")
+    if [ "$5" = sim ]; then contem "matriz fim-worker: $1, $2" "dispatch ctx_$6" "$saida"; else igual "matriz fim-worker: $1, $2" '' "$saida"; fi
+}
+# id estado guarda-mais-novo guarda-anterior fim-worker-cobra
+while read -r id estado novo anterior cobra; do
+    linha user "ctx_$id" > "$tmp/novo.jsonl"
+    matriz_confere "$estado" 'mais novo' "$tmp/novo.jsonl" "$novo" "$cobra" "$id"
+    { linha user "ctx_$id"; linha user ctx_8 '"isCompactSummary":true,'; } > "$tmp/anterior.jsonl"
+    matriz_confere "$estado" anterior "$tmp/anterior.jsonl" "$anterior" "$cobra" "$id"
+done <<'E'
+1 pending deny deny sim
+2 dispatched deny deny sim
+3 completed deny ask nao
+4 failed deny ask nao
+5 circuit_broken deny ask nao
+6 de-outro-terminal ask ask nao
+7 orca-sem-resposta deny ask nao
+E
+# Último encerrado e um antigo circuit_broken do mesmo terminal: nada a cobrar.
+{ linha user ctx_5; linha user ctx_3; } > "$tmp/quebrado.jsonl"
+igual 'fim-worker: antigo circuit_broken com o último completed fica quieto' '' "$(printf '{"transcript_path":"%s"}' "$tmp/quebrado.jsonl" | no_orca "$HOME/.cache/fim-worker.sh")"
 
 # --- instala-agente.sh ---
 inst() { bash "$raiz/skills/limites-cota/instala-agente.sh" "$@" 2>&1; }

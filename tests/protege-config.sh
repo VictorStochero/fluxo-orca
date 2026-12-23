@@ -162,13 +162,15 @@ igual "Coordenador com ctx_ em tool_result mantém ask (rc 0)" 0 $?
 dec=$(printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["hookSpecificOutput"]["permissionDecision"])' 2>/dev/null || echo "INVALID")
 igual "Coordenador com ctx_ em tool_result mantém decision ask" "ask" "$dec"
 
-# 8. Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo; só vale se não houver outro.
+# 8. Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo. O Orca decide: o mais novo vale
+# como antes; um anterior só se for deste terminal e estiver em andamento.
 mkdir -p "$tmp/orca-bin"
 cat > "$tmp/orca-bin/orca" <<'EOF'
 #!/bin/sh
+dono() { printf '{"ok":true,"result":{"dispatch":{"assigneeHandle":"%s","status":"dispatched"}}}\n' "$1"; }
 case "$*" in
-    *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_eu"}}' ;;
-    *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro"}}' ;;
+    *"--dispatch ctx_bbb"*) dono term_eu ;;
+    *worker-show*) dono term_outro ;;
 esac
 EOF
 chmod +x "$tmp/orca-bin/orca"
@@ -178,10 +180,31 @@ entrada ctx_bbb '"isCompactSummary":true,' > "$tmp/resumo.jsonl"
 entrada ctx_aaa '"isCompactSummary":true,' > "$tmp/resumo-outro.jsonl"
 # Preâmbulo deste terminal, citação de outro dispatch em texto de usuário e o resumo.
 { entrada ctx_bbb; entrada ctx_fff; entrada ctx_bbb '"isCompactSummary":true,'; } > "$tmp/citacao.jsonl"
-for caso in 'compacta 2' 'resumo 2' 'resumo-outro 0' 'citacao 2'; do
-    payload=$(printf '{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"git push origin main"}}' "$HOME/repo" "$tmp/${caso% *}.jsonl")
+push_rc() { # esperado transcript descrição — 2: worker (deny); 0: sessão humana (ask)
+    payload=$(printf '{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"git push origin main"}}' "$HOME/repo" "$2")
     printf '%s' "$payload" | ORCA_TERMINAL_HANDLE=term_eu ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$hook" >/dev/null 2>&1
-    igual "Compactação, ${caso% *} (rc)" "${caso#* }" $?
+    igual "$3" "$1" $?
+}
+for caso in 'compacta 2' 'resumo 2' 'resumo-outro 0' 'citacao 2'; do
+    push_rc "${caso#* }" "$tmp/${caso% *}.jsonl" "Compactação, ${caso% *} (rc)"
 done
+
+# Matriz estado x posição (orca-estados.sh). "anterior": o mais novo é de outro terminal, citado no resumo.
+cp "$raiz/tests/orca-estados.sh" "$tmp/orca-bin/orca"
+# id estado mais-novo anterior
+while read -r id estado novo anterior; do
+    entrada "ctx_$id" > "$tmp/novo.jsonl"
+    push_rc "$novo" "$tmp/novo.jsonl" "matriz: $estado, mais novo (rc)"
+    { entrada "ctx_$id"; entrada ctx_8 '"isCompactSummary":true,'; } > "$tmp/anterior.jsonl"
+    push_rc "$anterior" "$tmp/anterior.jsonl" "matriz: $estado, anterior (rc)"
+done <<'EOF'
+1 pending 2 2
+2 dispatched 2 2
+3 completed 2 0
+4 failed 2 0
+5 circuit_broken 2 0
+6 de-outro-terminal 0 0
+7 orca-sem-resposta 2 0
+EOF
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

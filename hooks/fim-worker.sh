@@ -18,7 +18,8 @@ for c in $(grep -o -- '--dispatch-id ctx_[0-9a-f]*' "$tp" | awk '{ l[NR] = $2 } 
     # Só o terminal designado é cobrado: o transcript do coordenador também cita --dispatch-id.
     printf '%s' "$show" | grep -q "\"assigneeHandle\"[[:space:]]*:[[:space:]]*\"$ORCA_TERMINAL_HANDLE\"" || continue
     st=$(printf '%s' "$show" | grep -o '"status"[[:space:]]*:[[:space:]]*"[a-z_]*"' | head -1 | cut -d'"' -f4)
-    case "$st" in ""|completed|failed|stopped|cancelled|abandoned) continue ;; esac
+    # Estados do dispatch no Orca: pending, dispatched, completed, failed, circuit_broken.
+    case "$st" in ""|completed|failed|circuit_broken|cancelled|abandoned) continue ;; esac
     d=$c
     break
 done

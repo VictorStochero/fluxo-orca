@@ -270,14 +270,16 @@ sub_confere() { # esperado agent_type descrição
 sub_confere LIVRE 'fluxo-orca:escritor' '4º arquivo liberado para o subagente escritor'
 sub_confere BLOQ 'general-purpose' '4º arquivo bloqueado para outro subagente'
 
-# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo e não vale enquanto houver outro.
+# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo. O Orca decide: o mais novo vale como
+# antes; um anterior só se for deste terminal e estiver em andamento.
 cat > "$falso/orca" <<'EOF'
 #!/bin/sh
+dono() { printf '{"ok":true,"result":{"dispatch":{"assigneeHandle":"%s","status":"dispatched"}}}\n' "$1"; }
 case "$*" in
-    *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_eu"}}' ;;
+    *"--dispatch ctx_bbb"*) dono term_eu ;;
     *"--dispatch ctx_ccc"*) exit 1 ;;
     *"--dispatch ctx_e"*) exec sleep 1 ;;
-    *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro"}}' ;;
+    *worker-show*) dono term_outro ;;
 esac
 EOF
 entrada() { printf '{"type":"user",%s"message":{"content":"--dispatch-id %s"}}\n' "$2" "$1"; }
@@ -299,6 +301,24 @@ resumo_confere BLOQ mudo.jsonl 'anterior sem resposta do Orca não libera: só d
 SECONDS=0
 resumo_confere BLOQ lento.jsonl 'muitos anteriores lentos'
 [ "$SECONDS" -lt 7 ] && ok "busca nos anteriores com prazo (${SECONDS}s)" || ruim "busca nos anteriores sem prazo (${SECONDS}s)"
+
+# Matriz estado x posição (orca-estados.sh). "anterior": o mais novo é de outro terminal, citado no resumo.
+cp "$raiz/tests/orca-estados.sh" "$falso/orca"
+# id estado mais-novo anterior
+while read -r id estado novo anterior; do
+    entrada "ctx_$id" > "$tpdir/novo.jsonl"
+    resumo_confere "$novo" novo.jsonl "matriz: $estado, mais novo"
+    { entrada "ctx_$id"; entrada ctx_8 '"isCompactSummary":true,'; } > "$tpdir/anterior.jsonl"
+    resumo_confere "$anterior" anterior.jsonl "matriz: $estado, anterior"
+done <<'EOF'
+1 pending LIVRE LIVRE
+2 dispatched LIVRE LIVRE
+3 completed LIVRE BLOQ
+4 failed LIVRE BLOQ
+5 circuit_broken LIVRE BLOQ
+6 de-outro-terminal BLOQ BLOQ
+7 orca-sem-resposta LIVRE BLOQ
+EOF
 rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

@@ -88,7 +88,7 @@ def extrair_dispatch_ids_usuario(text):
             ids.extend(DISPATCH_RE.findall(t))
     return ids
 def dono_do_dispatch(did, handle, espera):
-    # True = deste terminal; False = não é; None = o Orca não respondeu.
+    # Status do dispatch se for deste terminal; False = não é; None = o Orca não respondeu.
     cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
     try:
         r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=espera)
@@ -97,7 +97,9 @@ def dono_do_dispatch(did, handle, espera):
             except Exception: res = None
             if isinstance(res, dict):
                 if res.get("ok") is True:
-                    return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
+                    if not re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout): return False
+                    try: return str(res["result"]["dispatch"]["status"])
+                    except (KeyError, TypeError): return ""
                 if res.get("ok") is False:
                     return False
         else:
@@ -116,12 +118,13 @@ def eh_worker_orca(text):
     # Posição no texto não diz qual é o vigente (citação e resumo de compactação vêm depois): quem decide é o Orca.
     recentes = list(dict.fromkeys(reversed(ids)))
     if dono_do_dispatch(recentes[0], handle, 3) is not False: return True
-    # Anteriores só com dono confirmado; com prazo, porque hook que estoura o timeout libera a chamada.
+    # Anterior só se for deste terminal e em andamento (ex-worker que virou coordenador não conta); com prazo,
+    # porque hook que estoura o timeout libera a chamada.
     prazo = time.monotonic() + 2
     for did in recentes[1:]:
         resta = prazo - time.monotonic()
         if resta <= 0: break
-        if dono_do_dispatch(did, handle, resta): return True
+        if dono_do_dispatch(did, handle, resta) in ("pending", "dispatched"): return True
     return False
 def _afirma_faixa(t):
     # Pedido é um trecho com "faixa rápida" e nenhuma negação. Só vírgula e ponto separam: "Não usar:\n- faixa rápida" é um trecho só.

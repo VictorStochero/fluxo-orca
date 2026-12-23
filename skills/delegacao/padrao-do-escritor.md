@@ -7,6 +7,7 @@ A auditoria só confere; quem acerta a arquitetura e os padrões é o escritor, 
 2. Achar 1 ou 2 implementações vizinhas já aprovadas do mesmo tipo (Action, Policy, Job, comando, tela, teste) e copiar o padrão: onde mora a regra de negócio, nomes, pastas, injeção, exceções, textos, testes. Migration de dado: copiar também a irmã mais próxima (mesmas condições de junção, mesmo `down()`).
 3. Gravar, fora do repositório (`~/.cache/handoff/<tarefa>/plano.md`), em até 8 linhas: arquivos novos ou tocados, a camada de cada um, a regra do guia que o justifica e o vizinho copiado.
 4. Ler os critérios do auditor (a pasta `criterios/` do plugin `auditoria-pre-subida`, se instalado) e o checklist do guia do projeto, e guardar o que se aplica ao diff.
+5. Enumerar os casos, estados e formas equivalentes que a mudança toca, com o resultado esperado, e testar cada um: o conserto é da classe do defeito, não da instância apontada.
 
 ## Antes do `worker_done`
 - Conferir o diff inteiro, arquivo por arquivo: "arquivo → regra do guia atendida". Arquivo sem regra que o justifique, ou na camada errada: refazer agora.
