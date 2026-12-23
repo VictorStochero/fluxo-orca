@@ -27,9 +27,14 @@ orca_ativo() {
 
 # Python único: lê o transcript e responde WORKER, SEMTP (transcript ilegível) ou o veredito do modo (agent|bash|edit).
 read -r -d '' PY <<'PYEOF'
-import json, os, re, shlex, subprocess, sys, time, unicodedata
+import json, os, re, runpy, shlex, subprocess, sys, time, unicodedata
 modo = sys.argv[1]
 d = {}
+def papel(funcao, chamadas, bruto):
+    # Primeira falta que o papel.py achar entre os comandos orca; sem o arquivo, libera.
+    try: confere = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))[funcao]
+    except Exception: return None
+    return next((m for a, c in chamadas if (m := confere(a, c, bruto))), None)
 DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
 FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
 # Texto injetado pelo harness dentro de entradas "user": não é o dono falando.
@@ -332,6 +337,7 @@ def segmento(seg, cwd, achados, prof):
         else:
             if pos and os.path.basename(pos[0]) == "orca-libera.sh" and "--cria" in resto: achados["despacho"] = True
         return cwd
+    if "orchestration" in args: achados["orca"].append((args, cwd))
     for j in range(len(args) - 1):
         if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
         if args[j] == "terminal" and args[j + 1] == "create":
@@ -385,8 +391,10 @@ def principal():
     alvos = {}
     if modo == "bash":
         cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-        achados = {"worktree": False, "despacho": False, "escrita": []}
+        achados = {"worktree": False, "despacho": False, "escrita": [], "orca": []}
         analisa(cmd, cwd, achados)
+        # A evidência é cobrada antes da isenção de worker: é dele o worker_done.
+        if (m := papel("falta_na_entrega", achados["orca"], cmd)): print("SEMEVIDENCIA\t" + m); sys.exit(0)
         for caminho, base in achados["escrita"]:
             a = alvo_prod(caminho, base)
             if a: alvos.setdefault(a[0], set()).add(a[1])
@@ -410,6 +418,7 @@ def principal():
     if modo == "bash" and achados["despacho"]:
         if text is None: print("SEMTP"); sys.exit(0)
         if not SKILL_RE.search(text): print("SEMSKILL"); sys.exit(0)
+        if (m := papel("falta_no_spec", achados["orca"], cmd)): print("SEMSPEC\t" + m); sys.exit(0)
         if not alvos: sys.exit(0)
     pref = "" if modo == "edit" else "ESCRITA_"
     nomes = ", ".join(sorted(r or "(arquivos do patch)" for v in alvos.values() for r in v))
@@ -431,7 +440,7 @@ except Exception as e:
     except Exception: pass
     print("ERRO\t" + re.sub(r"\s+", " ", f"{type(e).__name__}: {e}")[:120])
 PYEOF
-estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1"; }
+estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1" "$(dirname "$0")"; }
 erro_interno() { bloqueia "Hook despacho-orca não conseguiu verificar a chamada (${1#*	}), então ela fica bloqueada na sessão coordenadora no Orca: trabalho vai para worker do Orca (skill delegacao); se a chamada é legítima, mostre este erro ao usuário."; }
 
 motivo=""
@@ -483,10 +492,11 @@ else
         est=$(estado bash)
         arqs=${est#*	}
         case "$est" in
-            WORKTREE*|SEMTP*|SEMSKILL*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
+            WORKTREE*|SEMTP*|SEMSKILL*|SEMSPEC*|SEMEVIDENCIA*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
         esac
         case "$est" in
             ERRO*) erro_interno "$est" ;;
+            SEMSPEC*|SEMEVIDENCIA*) bloqueia "$arqs" ;;
             WORKTREE*) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
             SEMTP*) bloqueia "Despacho (worker-start, orca-libera.sh --cria ou terminal create com agente) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
             SEMSKILL*) bloqueia "Antes de despachar (worker-start, orca-libera.sh --cria ou terminal create com agente), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;

@@ -132,8 +132,8 @@ for c in 'git -c k=v worktree add ../x' 'git --git-dir=.git worktree add ../x' '
     'bash -c "git worktree add ../x"' 'if true; then git worktree add ../x; fi' $'bash <<EOF\ngit worktree add ../x\nEOF'; do
     bash_confere BLOQ "worktree: $c" "$c" "$tp2/skill.jsonl"
 done
-for c in 'env orca orchestration worker-start --spec x' 'bash -c "orca orchestration worker-start --spec x"' 'sh ~/.cache/orca-libera.sh --cria --worktree path:/x' \
-    '"$ORCA_CLI_COMMAND" orchestration worker-start --spec x' 'orca terminal create --worktree path:/x --command "claude --agent fluxo-orca:escritor"' \
+for c in "env orca orchestration worker-start --spec 'Papel: revisor'" "bash -c \"orca orchestration worker-start --spec 'Papel: revisor'\"" 'sh ~/.cache/orca-libera.sh --cria --worktree path:/x' \
+    "\"\$ORCA_CLI_COMMAND\" orchestration worker-start --spec 'Papel: revisor'" 'orca terminal create --worktree path:/x --command "claude --agent fluxo-orca:escritor"' \
     "orca terminal create --command 'codex --model x'" 'orca terminal create --command=agy'; do
     bash_confere BLOQ "despacho sem skill: $c" "$c" "$tp2/sem.jsonl"
     bash_confere LIVRE "despacho com skill: $c" "$c" "$tp2/skill.jsonl"

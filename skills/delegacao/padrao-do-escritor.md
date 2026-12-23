@@ -16,7 +16,7 @@ A auditoria só confere; quem acerta a arquitetura e os padrões é o escritor, 
 - Corrigir TUDO o que a conferência achar numa rodada só.
 - Os que mais reprovam: **correção** (ponytail P1); **navegador** (entrega E4: cada tela tocada com perfil real, antes × depois, ação exercitada, evidência no relatório); **enxugamento** (P6: código morto, helper que já existe, abstração sem segundo uso).
 - Revisar o próprio diff como o auditor, perguntando “ache o caso que quebra”: entrada vazia ou nula; caminho alternativo que contorna a regra nova (renomear, commit sem auditor, falha no meio); chamadores e cópias da mesma função (Grep).
-- O `worker_done` traz evidência por item, não só “conferido”: critério → caso testado ou `arquivo:linha` conferido, com o resultado dessa revisão.
+- O `worker_done` traz evidência por item, não só “conferido”: critério → caso testado ou `arquivo:linha` conferido, com o resultado dessa revisão. Vai no corpo, sob o título `Evidência` em linha própria (`--body` literal ou `--body-file` já gravado); com `Papel: escritor` no spec, o hook barra o envio sem ele.
 
 ## Hook barrou: obedecer
 Hook existe para ser obedecido. Se um hook negar uma ação (por exemplo, guia de arquitetura não lido), PARE: cumpra o pré-requisito que ele pede (ler o guia, carregar a skill) ou use o `ask`. Nunca refaça a mesma edição por outro caminho (script, `sed`, heredoc, outra ferramenta) nem desative, edite ou contorne o hook. Contornar é falha grave e se relata no `worker_done` como tal. Para criar ou editar arquivo, usar as ferramentas de edição, não heredoc.

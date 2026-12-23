@@ -16,7 +16,7 @@ motivo=""
 
 if [ -n "$py" ]; then
     resultado=$(printf '%s' "$in" | "$py" -I -c '
-import json, os, re, subprocess, sys, time
+import json, os, re, runpy, subprocess, sys, time
 
 raw_in = sys.stdin.read()
 try:
@@ -616,6 +616,10 @@ def inspect(text):
         toks = clean_command(seg)
         if not toks: continue
         exe = exe_base(toks[0])
+        if "orchestration" in toks and exe not in ("echo", "printf"):
+            try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](toks, cwd, cmd)
+            except Exception: falta = None
+            if falta: out("DENY", falta)
         if exe == "agent-pool" and len(toks) >= 3 and toks[1] == "config" and toks[2] == "set":
             out("DENY", "Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel \"Agent Pool\" no Orca ou manualmente no terminal.")
         if writes_protected(seg, toks, exe):
@@ -644,7 +648,7 @@ if needs_remote:
     if tem_transcript_humano and formato in ("agy", "codex"):
         out("ASK", "Ação remota exige aprovação expressa do usuário antes de executar.")
     out("DENY", "Comando remoto bloqueado neste agente: ação em servidor ou push/PR só na sessão principal, com aprovação do usuário por comando.")
-' "$formato")
+' "$formato" "$(dirname "$0")")
     decisao_out=${resultado%%$'\t'*}
     motivo=${resultado#*$'\t'}
     [ -n "$resultado" ] || { decisao_out=""; motivo=""; }
