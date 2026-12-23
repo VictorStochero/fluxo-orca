@@ -275,6 +275,8 @@ cat > "$falso/orca" <<'EOF'
 #!/bin/sh
 case "$*" in
     *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_eu"}}' ;;
+    *"--dispatch ctx_ccc"*) exit 1 ;;
+    *"--dispatch ctx_e"*) exec sleep 1 ;;
     *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro"}}' ;;
 esac
 EOF
@@ -288,6 +290,15 @@ resumo_confere() { # esperado transcript descrição
 resumo_confere LIVRE compacta.jsonl 'worker reaberto: resumo com dispatch antigo não vale sobre o novo'
 resumo_confere LIVRE resumo.jsonl 'só o resumo, com o dispatch deste terminal'
 resumo_confere BLOQ resumo-outro.jsonl 'só o resumo, com dispatch de outro terminal'
+{ entrada ctx_bbb; entrada ctx_fff; entrada ctx_bbb '"isCompactSummary":true,'; } > "$tpdir/citacao.jsonl"
+resumo_confere LIVRE citacao.jsonl 'preâmbulo, citação de outro dispatch e resumo'
+{ entrada ctx_ccc; entrada ctx_aaa; } > "$tpdir/mudo.jsonl"
+resumo_confere BLOQ mudo.jsonl 'anterior sem resposta do Orca não libera: só dono confirmado'
+# Orca lento nos anteriores: a busca tem prazo, porque hook que estoura o timeout libera a chamada.
+{ for i in 1 2 3 4 5 6 7 8; do entrada "ctx_e$i"; done; entrada ctx_aaa; } > "$tpdir/lento.jsonl"
+SECONDS=0
+resumo_confere BLOQ lento.jsonl 'muitos anteriores lentos'
+[ "$SECONDS" -lt 7 ] && ok "busca nos anteriores com prazo (${SECONDS}s)" || ruim "busca nos anteriores sem prazo (${SECONDS}s)"
 rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

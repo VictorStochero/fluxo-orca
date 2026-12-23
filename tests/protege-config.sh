@@ -176,7 +176,9 @@ entrada() { printf '{"type":"user",%s"message":{"content":"--dispatch-id %s"}}\n
 { entrada ctx_aaa; entrada ctx_bbb; entrada ctx_aaa '"isCompactSummary":true,'; } > "$tmp/compacta.jsonl"
 entrada ctx_bbb '"isCompactSummary":true,' > "$tmp/resumo.jsonl"
 entrada ctx_aaa '"isCompactSummary":true,' > "$tmp/resumo-outro.jsonl"
-for caso in 'compacta 2' 'resumo 2' 'resumo-outro 0'; do
+# Preâmbulo deste terminal, citação de outro dispatch em texto de usuário e o resumo.
+{ entrada ctx_bbb; entrada ctx_fff; entrada ctx_bbb '"isCompactSummary":true,'; } > "$tmp/citacao.jsonl"
+for caso in 'compacta 2' 'resumo 2' 'resumo-outro 0' 'citacao 2'; do
     payload=$(printf '{"tool_name":"Bash","cwd":"%s","transcript_path":"%s","tool_input":{"command":"git push origin main"}}' "$HOME/repo" "$tmp/${caso% *}.jsonl")
     printf '%s' "$payload" | ORCA_TERMINAL_HANDLE=term_eu ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$hook" >/dev/null 2>&1
     igual "Compactação, ${caso% *} (rc)" "${caso#* }" $?

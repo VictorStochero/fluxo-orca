@@ -23,7 +23,7 @@ if [ -z "$py" ]; then
 fi
 
 printf '%s' "$in" | "$py" -I -c '
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 
 try:
     data = json.load(sys.stdin)
@@ -398,7 +398,7 @@ def _textos_conteudo(content):
     return textos
 
 def extrair_dispatch_ids_usuario(text):
-    ids, do_resumo = [], []
+    ids = []
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
@@ -430,41 +430,61 @@ def extrair_dispatch_ids_usuario(text):
                     textos.append(payload["message"])
                 elif payload.get("role") == "user":
                     textos.extend(_textos_conteudo(payload.get("content")))
-        # O resumo da compactação repete dispatch antigo depois do novo: só vale se não houver outro.
         for t in textos:
-            (do_resumo if obj.get("isCompactSummary") else ids).extend(DISPATCH_RE.findall(t))
-    return ids or do_resumo
+            ids.extend(DISPATCH_RE.findall(t))
+    return ids
+
+def dono_do_dispatch(did, handle, espera):
+    # True = deste terminal; False = não é; None = o Orca não respondeu.
+    cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+    try:
+        r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=espera)
+        if r.returncode == 0:
+            try:
+                res = json.loads(r.stdout)
+            except Exception:
+                res = None
+            if isinstance(res, dict):
+                if res.get("ok") is True:
+                    return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
+                if res.get("ok") is False:
+                    return False
+        else:
+            err_low = (r.stderr or "").lower()
+            out_compact = re.sub(r"\s+", "", r.stdout or "")
+            if "not found" in err_low or "\"ok\":false" in out_compact:
+                return False
+    except Exception:
+        pass
+    return None
 
 def eh_worker_orca(text):
     ids = extrair_dispatch_ids_usuario(text)
     if not ids:
         return False
-    did = ids[-1]
     handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
-    if handle and os.environ.get("TERM_PROGRAM") == "Orca":
-        cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
-        try:
-            st = subprocess.run([cmd_orca, "status", "--json"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-            if st.returncode == 0:
-                r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=3)
-                if r.returncode == 0:
-                    try:
-                        res = json.loads(r.stdout)
-                    except Exception:
-                        res = None
-                    if isinstance(res, dict):
-                        if res.get("ok") is True:
-                            return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
-                        if res.get("ok") is False:
-                            return False
-                else:
-                    err_low = (r.stderr or "").lower()
-                    out_compact = re.sub(r"\s+", "", r.stdout or "")
-                    if "not found" in err_low or "\"ok\":false" in out_compact:
-                        return False
-        except Exception:
-            pass
-    return True
+    if not (handle and os.environ.get("TERM_PROGRAM") == "Orca"):
+        return True
+    cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+    try:
+        st = subprocess.run([cmd_orca, "status", "--json"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        if st.returncode != 0:
+            return True
+    except Exception:
+        return True
+    # Posição no texto não diz qual é o vigente (citação e resumo de compactação vêm depois): quem decide é o Orca.
+    recentes = list(dict.fromkeys(reversed(ids)))
+    if dono_do_dispatch(recentes[0], handle, 3) is not False:
+        return True
+    # Anteriores só com dono confirmado; com prazo, porque hook que estoura o timeout libera a chamada.
+    prazo = time.monotonic() + 2
+    for did in recentes[1:]:
+        resta = prazo - time.monotonic()
+        if resta <= 0:
+            break
+        if dono_do_dispatch(did, handle, resta):
+            return True
+    return False
 
 tp = data.get("transcript_path") or data.get("transcriptPath") or ""
 is_worker = False
