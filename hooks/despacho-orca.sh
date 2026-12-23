@@ -10,7 +10,7 @@ FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pe
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
 # Fable fora do uso (custo alto sem ganho visível): vale mesmo com o Orca fora do ar.
 # Só o que a chamada pede: o modelo da própria sessão é escolha do usuário. Sem python3, olha o JSON inteiro.
-ti=$(printf '%s' "$in" | python3 -I -X utf8 -c'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
+ti=$(printf '%s' "$in" | python3 -I -X utf8 -c 'import json,sys;print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
 if printf '%s' "$ti" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
     bloqueia "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku."
 fi

@@ -2,7 +2,7 @@
 # args: palavras de um comando do nível de cima, já separado; bruto: o comando inteiro, como foi escrito.
 # Só barra com o texto integral e certo em mãos: o que não se lê com certeza passa, e erro (Orca fora, JSON inesperado) também.
 # As duas funções devolvem a mensagem de bloqueio ou None.
-import hashlib, json, os, re, subprocess, time, unicodedata
+import hashlib, json, os, re, shlex, subprocess, time, unicodedata
 
 PAPEIS = "escritor|revisor|auditor|verificador|segunda-opiniao|consulta|mecanico"
 SECOES = ("Comportamento final", "Fora do escopo", "Casos")
@@ -56,6 +56,32 @@ def _literal(flag, v, bruto):
     return any(re.search(re.escape(flag) + r"(?:=|\s+)" + re.escape(f) + r"(?=$|[\s;&|)<>])", bruto) for f in formas)
 
 
+def _disco_vale(arq, bruto):
+    # Antes do comando que lê o arquivo só podem rodar cd e orca: outro comando pode regravá-lo sem citar o nome.
+    # Comentário também é incerto: apóstrofos em dois deles formam uma "string" que esconde o comando do meio.
+    if re.search(r"\$\(|`|[<>]\(|(?:^|[\s;&|(])#", bruto):
+        return False
+    lex = shlex.shlex(bruto.replace("\\\n", " "), posix=True, punctuation_chars=";&|()<>\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    try:
+        palavras = list(lex)
+    except ValueError:
+        return False
+    trecho = []
+    for p in palavras + [";"]:
+        if p == arq or p.endswith("=" + arq):
+            return True
+        if not (p and set(p) <= set(";&|()\n")):
+            trecho.append(p)
+            continue
+        cmd = next((t for t in trecho if not re.match(r"\w+=", t)), "")
+        nome = re.sub(r"\.(exe|cmd)$", "", cmd.replace("\\", "/").split("/")[-1])
+        if not (nome in ("", "cd", "orca", "orca-ide") or "ORCA_CLI_COMMAND" in cmd):
+            return False
+        trecho = []
+    return False
+
+
 def _texto(args, flag, cwd, bruto):
     # Texto de --spec/--body, ou do arquivo em --spec-file/--body-file. None = não dá para ter certeza do que será enviado.
     v = _valor(args, flag)
@@ -63,16 +89,20 @@ def _texto(args, flag, cwd, bruto):
         return v if _literal(flag, v, bruto) else None
     arq = _valor(args, flag + "-file")
     # Nome que aparece de novo no comando pode estar sendo gravado nele: o que está no disco não vale.
-    if not arq or arq == "-" or bruto.count(os.path.basename(arq)) != 1:
+    if not arq or arq == "-" or bruto.count(os.path.basename(arq)) != 1 or not _disco_vale(arq, bruto):
         return None
     arq = os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", arq))
     if not os.path.isabs(arq) and MUDA_DIR.search(bruto):
         return None
     try:
-        # Só UTF-8 (com ou sem BOM) se lê com certeza: ANSI ou UTF-16 do PowerShell 5.1 passam.
-        with open(os.path.join(cwd, arq), encoding="utf-8-sig") as f:
-            texto = f.read(500000)
-        return None if "\0" in texto else texto
+        caminho = os.path.join(cwd, arq)
+        # Só arquivo comum: /dev e /proc são do processo do hook (o stdin dele, não o do comando), e abrir FIFO o prende.
+        if re.match(r"/(dev|proc)/", os.path.abspath(caminho)) or not os.path.isfile(caminho):
+            return None
+        # Só UTF-8 (com ou sem BOM) se lê com certeza: ANSI ou UTF-16 do PowerShell 5.1 passam. Cortado não é o texto inteiro.
+        with open(caminho, encoding="utf-8-sig") as f:
+            texto = f.read(500001)
+        return None if "\0" in texto or len(texto) > 500000 else texto
     except (OSError, ValueError):
         return None
 

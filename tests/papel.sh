@@ -59,12 +59,13 @@ printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Ski
 printf '{"type":"user","message":{"content":"orca orchestration send --type worker_done --dispatch-id ctx_e"}}\n' > "$tmp/worker.jsonl"
 despacho() { # comando [transcript]: código de saída em rc, mensagem em msg
     msg=$(printf '{"tool_name":"%s","cwd":%s,"transcript_path":"%s","tool_input":{"command":%s}}' "${TOOL:-Bash}" "$(jstr "$tmp")" "${2:-$tmp/coord.jsonl}" "$(jstr "$1")" \
-        | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" bash "$DESPACHO" 2>&1); rc=$?
+        | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" timeout 10 bash "$DESPACHO" 2>&1); rc=$?
 }
 confere() { # esperado descrição comando [transcript] [trecho da mensagem]
     [ -n "${MANTEM:-}" ] || rm -rf "$tmp/.cache/fluxo-orca-travas"
     despacho "$3" "${4:-}"
     local r=LIVRE; [ $rc = 2 ] && r=BLOQ
+    [ $rc = 124 ] && r=TRAVOU  # o harness soltaria a chamada no timeout, mas o hook não pode ficar preso
     if [ "$r" = "$1" ] && { [ -z "${5:-}" ] || [[ $msg == *"$5"* ]]; }; then ok "$1: $2"; else ruim "esperado $1, veio $r: $2: $msg"; fi
 }
 ws='orca orchestration worker-start --agent claude --worktree new-child'
@@ -152,7 +153,7 @@ guarda() { # esperado descrição comando [trecho do motivo] [entrada JSON pront
     rm -rf "$tmp/.cache/fluxo-orca-travas"
     local s r=LIVRE entrada=${5:-}
     [ -n "$entrada" ] || entrada=$(printf '{"tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' "$(jstr "$tmp")" "$(jstr "$3")")
-    s=$(printf '%s' "$entrada" | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" bash "$GUARDA" codex 2>&1)
+    s=$(printf '%s' "$entrada" | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" timeout 10 bash "$GUARDA" codex 2>&1); [ $? = 124 ] && r=TRAVOU
     [[ $s == *'"deny"'* ]] && r=BLOQ
     if [ "$r" = "$1" ] && { [ -z "${4:-}" ] || [[ $s == *"$4"* ]]; }; then ok "$1: guarda: $2"; else ruim "esperado $1, veio $r: guarda: $2: $s"; fi
 }
@@ -252,6 +253,33 @@ protege BLOQ 'grava config protegida, com Á' "$(printf '{"tool_name":"Bash","cw
 meio=$(printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"echo x > %s # \\ud800"}}' "$tmp" "$alvo")
 guarda BLOQ 'surrogate solto na mensagem não derruba a guarda' - 'arquivo protegido' "$meio"
 protege BLOQ 'surrogate solto na mensagem' "$meio"
+
+echo "== arquivo só vale se for comum e nada antes puder tê-lo regravado"
+mkfifo "$tmp/cano"
+mkdir "$tmp/novo"; printf 'Papel: revisor\n' > "$tmp/novo/sem.md"
+{ printf 'x%.0s' $(seq 500001); printf '\nPapel: revisor\n## Evidência\n'; } > "$tmp/grande.md"
+heredoc=" <<'EOF'"$'\n'"$bom"$'\n'"EOF"
+for f in /dev/stdin /dev/fd/0 /proc/self/fd/0; do
+    confere LIVRE "--spec-file $f com heredoc" "$ws --spec-file $f$heredoc"
+    entrega LIVRE "--body-file $f com heredoc" "$feito --body-file $f <<'EOF'"$'\n## Evidência\n- a\nEOF'
+done
+for f in "$tmp/cano" "$tmp" "$tmp/grande.md" "<(cat $tmp/sem.md)"; do
+    confere LIVRE "--spec-file ${f#"$tmp"}" "$ws --spec-file $f"
+    entrega LIVRE "--body-file ${f#"$tmp"}" "$feito --body-file $f"
+done
+for antes in './gera.sh &&' "cp $tmp/novo/*.md $tmp/ &&" './gera.sh |' './gera.sh;' "git checkout . &&" "export X=1 &&" \
+    "cd /tmp # c"$'\n'"./gera.sh"$'\n' "for i in 1; do"; do
+    confere LIVRE "spec: antes roda ${antes%%$'\n'*}" "$antes $ws --spec-file $tmp/sem.md"
+    entrega LIVRE "corpo: antes roda ${antes%%$'\n'*}" "$antes $feito --body-file $tmp/nada.md"
+done
+confere LIVRE 'spec: $( ) no próprio comando roda antes' "$ws --task-title \"\$(./gera.sh)\" --spec-file $tmp/sem.md"
+entrega LIVRE 'corpo: $( ) no próprio comando roda antes' "$feito --files-modified \"\$(./gera.sh)\" --body-file $tmp/nada.md"
+confere BLOQ 'spec: comando depois não conta' "$ws --spec-file $tmp/sem.md && ~/.agents/bin/agent-pool slot swap a b"
+entrega BLOQ 'corpo: comando depois não conta' "$feito --body-file $tmp/nada.md && ./limpa.sh"
+confere BLOQ 'spec: atribuição antes não grava' "X=1"$'\n'"$ws --spec-file $tmp/sem.md"
+confere LIVRE "spec: aspas em comentários escondem um comando" "# can't"$'\n'"./gera.sh"$'\n'"# won't"$'\n'"$ws --spec-file $tmp/sem.md"
+entrega BLOQ 'corpo: cd antes não grava' "cd /tmp && $feito --body-file $tmp/nada.md"
+confere BLOQ 'spec: linha continuada com \' "orca orchestration worker-start \\"$'\n'"  --agent claude --spec-file=$tmp/sem.md"
 
 echo "== falha do papel.py não libera o que outra guarda nega"
 falha() { # descrição corpo-da-função
