@@ -8,7 +8,9 @@ tp=$(printf '%s' "$in" | grep -oE '"(transcript_path|transcriptPath)"[[:space:]]
 [ -n "$tp" ] && command -v cygpath >/dev/null 2>&1 && tp=$(cygpath -u "$tp")
 [ -f "$tp" ] || exit 0
 # O preâmbulo do Orca traz --dispatch-id; o último é o dispatch vigente (um terminal pode receber vários).
-d=$(grep -o -- '--dispatch-id ctx_[0-9a-f]*' "$tp" | tail -1 | cut -d' ' -f2)
+# O resumo da compactação (e o eco dele em api-request-blob) repete o antigo depois: essas linhas só valem se não houver outra.
+d=$({ cat "$tp"; grep -vE '"isCompactSummary":[[:space:]]*true|"type":[[:space:]]*"api-request-blob"' "$tp"; } \
+    | grep -o -- '--dispatch-id ctx_[0-9a-f]*' | tail -1 | cut -d' ' -f2)
 [ -n "$d" ] || exit 0
 [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1 || exit 0
 show=$(orca orchestration worker-show --dispatch "$d" --json --full 2>/dev/null)

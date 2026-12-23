@@ -103,6 +103,26 @@ contem 'codex: ssh em sessão humana devolve ask' '"permissionDecision":"ask"' "
 saida_codex_ssh_w=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$tp_worker" | bash "$HOME/.cache/guarda-externos.sh" codex)
 contem 'codex: ssh em worker devolve deny' '"permissionDecision":"deny"' "$saida_codex_ssh_w"
 
+# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo; só vale se não houver outro.
+mkdir -p "$tmp/orca-resumo"
+cat > "$tmp/orca-resumo/orca" <<'E'
+#!/bin/sh
+case "$*" in
+    *"--dispatch ctx_bbb"*) echo '{"ok":true,"result":{"assigneeHandle":"term_t","status":"running"}}' ;;
+    *worker-show*) echo '{"ok":true,"result":{"assigneeHandle":"term_outro","status":"completed"}}' ;;
+esac
+E
+chmod +x "$tmp/orca-resumo/orca"
+linha() { printf '{"type":"%s",%s"message":{"content":"--dispatch-id %s"}}\n' "$1" "$3" "$2"; }
+# api-request-blob: eco da requisição que o Claude Code grava no transcript, com o resumo dentro.
+{ linha user ctx_aaa; linha user ctx_bbb; linha user ctx_aaa '"isCompactSummary":true,'; linha api-request-blob ctx_aaa; } > "$tmp/compacta.jsonl"
+linha user ctx_bbb '"isCompactSummary":true,' > "$tmp/resumo.jsonl"
+for t in compacta resumo; do
+    saida=$(printf '{"transcript_path":"%s","tool_name":"exec_command","tool_input":{"cmd":"ssh -V"}}' "$tmp/$t.jsonl" \
+        | ORCA_TERMINAL_HANDLE=term_t ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$tmp/orca-resumo:$PATH" bash "$HOME/.cache/guarda-externos.sh" codex)
+    contem "codex: ssh em worker compactado devolve deny ($t)" '"permissionDecision":"deny"' "$saida"
+done
+
 # --- plugin do opencode: mesmo guarda, via tool.execute.before ---
 if command -v node >/dev/null 2>&1; then
     cp "$raiz/extras/opencode-guarda.js" "$tmp/guarda.mjs"
@@ -142,6 +162,10 @@ entrada_agy=$(printf '{"transcriptPath":"%s","continuationActive":false}' "$tmp/
 contem 'fim-worker: agy usa continue com transcriptPath' '"decision":"continue"' "$(printf '%s' "$entrada_agy" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
 entrada_agy_cont=$(printf '{"transcriptPath":"%s","continuationActive":true}' "$tmp/transcript.txt")
 igual 'fim-worker: agy com continuationActive=true sai vazio' '' "$(printf '%s' "$entrada_agy_cont" | PATH="$tmp/bin:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh" agy)"
+for t in compacta resumo; do
+    saida=$(printf '{"transcript_path":"%s"}' "$tmp/$t.jsonl" | PATH="$tmp/orca-resumo:$PATH" ORCA_TERMINAL_HANDLE=term_t bash "$HOME/.cache/fim-worker.sh")
+    contem "fim-worker: cobra o dispatch vigente após compactar ($t)" 'dispatch ctx_bbb' "$saida"
+done
 
 # --- instala-agente.sh ---
 inst() { bash "$raiz/skills/limites-cota/instala-agente.sh" "$@" 2>&1; }

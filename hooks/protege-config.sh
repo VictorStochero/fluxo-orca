@@ -398,7 +398,7 @@ def _textos_conteudo(content):
     return textos
 
 def extrair_dispatch_ids_usuario(text):
-    ids = []
+    ids, do_resumo = [], []
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
@@ -430,9 +430,10 @@ def extrair_dispatch_ids_usuario(text):
                     textos.append(payload["message"])
                 elif payload.get("role") == "user":
                     textos.extend(_textos_conteudo(payload.get("content")))
+        # O resumo da compactação repete dispatch antigo depois do novo: só vale se não houver outro.
         for t in textos:
-            ids.extend(DISPATCH_RE.findall(t))
-    return ids
+            (do_resumo if obj.get("isCompactSummary") else ids).extend(DISPATCH_RE.findall(t))
+    return ids or do_resumo
 
 def eh_worker_orca(text):
     ids = extrair_dispatch_ids_usuario(text)
