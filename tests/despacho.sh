@@ -132,8 +132,8 @@ for c in 'git -c k=v worktree add ../x' 'git --git-dir=.git worktree add ../x' '
     'bash -c "git worktree add ../x"' 'if true; then git worktree add ../x; fi' $'bash <<EOF\ngit worktree add ../x\nEOF'; do
     bash_confere BLOQ "worktree: $c" "$c" "$tp2/skill.jsonl"
 done
-for c in 'env orca orchestration worker-start --spec x' 'bash -c "orca orchestration worker-start --spec x"' 'sh ~/.cache/orca-libera.sh --cria --worktree path:/x' \
-    '"$ORCA_CLI_COMMAND" orchestration worker-start --spec x' 'orca terminal create --worktree path:/x --command "claude --agent fluxo-orca:escritor"' \
+for c in "env orca orchestration worker-start --spec 'Papel: revisor'" "bash -c \"orca orchestration worker-start --spec 'Papel: revisor'\"" 'sh ~/.cache/orca-libera.sh --cria --worktree path:/x' \
+    "\"\$ORCA_CLI_COMMAND\" orchestration worker-start --spec 'Papel: revisor'" 'orca terminal create --worktree path:/x --command "claude --agent fluxo-orca:escritor"' \
     "orca terminal create --command 'codex --model x'" 'orca terminal create --command=agy'; do
     bash_confere BLOQ "despacho sem skill: $c" "$c" "$tp2/sem.jsonl"
     bash_confere LIVRE "despacho com skill: $c" "$c" "$tp2/skill.jsonl"
@@ -269,6 +269,56 @@ sub_confere() { # esperado agent_type descrição
 }
 sub_confere LIVRE 'fluxo-orca:escritor' '4º arquivo liberado para o subagente escritor'
 sub_confere BLOQ 'general-purpose' '4º arquivo bloqueado para outro subagente'
+
+# Worker reaberto: o resumo da compactação repete o dispatch antigo depois do novo. O Orca decide: o mais novo vale como
+# antes; um anterior só se for deste terminal e estiver em andamento.
+cat > "$falso/orca" <<'EOF'
+#!/bin/sh
+dono() { printf '{"ok":true,"result":{"dispatch":{"assigneeHandle":"%s","status":"dispatched"}}}\n' "$1"; }
+case "$*" in
+    *"--dispatch ctx_bbb"*) dono term_eu ;;
+    *"--dispatch ctx_ccc"*) exit 1 ;;
+    *"--dispatch ctx_e"*) exec sleep 1 ;;
+    *worker-show*) dono term_outro ;;
+esac
+EOF
+entrada() { printf '{"type":"user",%s"message":{"content":"--dispatch-id %s"}}\n' "$2" "$1"; }
+{ entrada ctx_aaa; entrada ctx_bbb; entrada ctx_aaa '"isCompactSummary":true,'; } > "$tpdir/compacta.jsonl"
+entrada ctx_bbb '"isCompactSummary":true,' > "$tpdir/resumo.jsonl"
+entrada ctx_aaa '"isCompactSummary":true,' > "$tpdir/resumo-outro.jsonl"
+resumo_confere() { # esperado transcript descrição
+    ORCA_TERMINAL_HANDLE=term_eu ORCA_CLI_COMMAND= TERM_PROGRAM=Orca PATH="$falso:$PATH" edit_confere "$1" "$tpdir/$2" "$repo/src/d.php" "$3"
+}
+resumo_confere LIVRE compacta.jsonl 'worker reaberto: resumo com dispatch antigo não vale sobre o novo'
+resumo_confere LIVRE resumo.jsonl 'só o resumo, com o dispatch deste terminal'
+resumo_confere BLOQ resumo-outro.jsonl 'só o resumo, com dispatch de outro terminal'
+{ entrada ctx_bbb; entrada ctx_fff; entrada ctx_bbb '"isCompactSummary":true,'; } > "$tpdir/citacao.jsonl"
+resumo_confere LIVRE citacao.jsonl 'preâmbulo, citação de outro dispatch e resumo'
+{ entrada ctx_ccc; entrada ctx_aaa; } > "$tpdir/mudo.jsonl"
+resumo_confere BLOQ mudo.jsonl 'anterior sem resposta do Orca não libera: só dono confirmado'
+# Orca lento nos anteriores: a busca tem prazo, porque hook que estoura o timeout libera a chamada.
+{ for i in 1 2 3 4 5 6 7 8; do entrada "ctx_e$i"; done; entrada ctx_aaa; } > "$tpdir/lento.jsonl"
+SECONDS=0
+resumo_confere BLOQ lento.jsonl 'muitos anteriores lentos'
+[ "$SECONDS" -lt 7 ] && ok "busca nos anteriores com prazo (${SECONDS}s)" || ruim "busca nos anteriores sem prazo (${SECONDS}s)"
+
+# Matriz estado x posição (orca-estados.sh). "anterior": o mais novo é de outro terminal, citado no resumo.
+cp "$raiz/tests/orca-estados.sh" "$falso/orca"
+# id estado mais-novo anterior
+while read -r id estado novo anterior; do
+    entrada "ctx_$id" > "$tpdir/novo.jsonl"
+    resumo_confere "$novo" novo.jsonl "matriz: $estado, mais novo"
+    { entrada "ctx_$id"; entrada ctx_8 '"isCompactSummary":true,'; } > "$tpdir/anterior.jsonl"
+    resumo_confere "$anterior" anterior.jsonl "matriz: $estado, anterior"
+done <<'EOF'
+1 pending LIVRE LIVRE
+2 dispatched LIVRE LIVRE
+3 completed LIVRE BLOQ
+4 failed LIVRE BLOQ
+5 circuit_broken LIVRE BLOQ
+6 de-outro-terminal BLOQ BLOQ
+7 orca-sem-resposta LIVRE BLOQ
+EOF
 rm -rf "$falso" "$repo" "$tpdir"
 
 [ "$falhas" = 0 ] && echo "tudo ok" || { echo "$falhas falha(s)"; exit 1; }

@@ -6,4 +6,5 @@ skills/delegacao/orca-espera.sh
 skills/delegacao/orca-libera.sh
 skills/delegacao/orca-tela.sh
 hooks/guarda-externos.sh
+hooks/papel.py
 hooks/fim-worker.sh

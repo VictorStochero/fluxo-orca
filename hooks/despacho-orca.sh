@@ -10,7 +10,7 @@ FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pe
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
 # Fable fora do uso (custo alto sem ganho visível): vale mesmo com o Orca fora do ar.
 # Só o que a chamada pede: o modelo da própria sessão é escolha do usuário. Sem python3, olha o JSON inteiro.
-ti=$(printf '%s' "$in" | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
+ti=$(printf '%s' "$in" | python3 -I -X utf8 -c 'import json,sys;print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
 if printf '%s' "$ti" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
     bloqueia "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku."
 fi
@@ -27,9 +27,14 @@ orca_ativo() {
 
 # Python único: lê o transcript e responde WORKER, SEMTP (transcript ilegível) ou o veredito do modo (agent|bash|edit).
 read -r -d '' PY <<'PYEOF'
-import json, os, re, shlex, subprocess, sys, unicodedata
+import json, os, re, runpy, shlex, subprocess, sys, time, unicodedata
 modo = sys.argv[1]
 d = {}
+def papel(funcao, chamadas, bruto):
+    # Primeira falta que o papel.py achar entre os comandos orca; sem o arquivo, libera.
+    try: confere = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))[funcao]
+    except Exception: return None
+    return next((m for a, c in chamadas if (m := confere(a, c, bruto))), None)
 DISPATCH_RE = re.compile(r"--dispatch-id\s+(ctx_[0-9a-f]+)")
 FAIXA_RE = re.compile(r"faixa\s+r[aá]pida", re.I)
 # Texto injetado pelo harness dentro de entradas "user": não é o dono falando.
@@ -87,31 +92,45 @@ def extrair_dispatch_ids_usuario(text):
         for t in textos:
             ids.extend(DISPATCH_RE.findall(t))
     return ids
+def dono_do_dispatch(did, handle, espera):
+    # Status do dispatch se for deste terminal; False = não é; None = o Orca não respondeu.
+    cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+    try:
+        r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=espera)
+        if r.returncode == 0:
+            try: res = json.loads(r.stdout)
+            except Exception: res = None
+            if isinstance(res, dict):
+                if res.get("ok") is True:
+                    if not re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout): return False
+                    try: return str(res["result"]["dispatch"]["status"])
+                    except (KeyError, TypeError): return ""
+                if res.get("ok") is False:
+                    return False
+        else:
+            err_low = (r.stderr or "").lower()
+            out_compact = re.sub(r"\s+", "", r.stdout or "")
+            if "not found" in err_low or "\"ok\":false" in out_compact:
+                return False
+    except Exception:
+        pass
+    return None
 def eh_worker_orca(text):
     ids = extrair_dispatch_ids_usuario(text)
     if not ids: return False
-    did = ids[-1]
     handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
-    if handle:
-        cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
-        try:
-            r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=3)
-            if r.returncode == 0:
-                try: res = json.loads(r.stdout)
-                except Exception: res = None
-                if isinstance(res, dict):
-                    if res.get("ok") is True:
-                        return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
-                    if res.get("ok") is False:
-                        return False
-            else:
-                err_low = (r.stderr or "").lower()
-                out_compact = re.sub(r"\s+", "", r.stdout or "")
-                if "not found" in err_low or "\"ok\":false" in out_compact:
-                    return False
-        except Exception:
-            pass
-    return True
+    if not handle: return True
+    # Posição no texto não diz qual é o vigente (citação e resumo de compactação vêm depois): quem decide é o Orca.
+    recentes = list(dict.fromkeys(reversed(ids)))
+    if dono_do_dispatch(recentes[0], handle, 3) is not False: return True
+    # Anterior só se for deste terminal e em andamento (ex-worker que virou coordenador não conta); com prazo,
+    # porque hook que estoura o timeout libera a chamada.
+    prazo = time.monotonic() + 2
+    for did in recentes[1:]:
+        resta = prazo - time.monotonic()
+        if resta <= 0: break
+        if dono_do_dispatch(did, handle, resta) in ("pending", "dispatched"): return True
+    return False
 def _afirma_faixa(t):
     # Pedido é um trecho com "faixa rápida" e nenhuma negação. Só vírgula e ponto separam: "Não usar:\n- faixa rápida" é um trecho só.
     # Trecho seguinte curto (até 3 palavras) que começa por negação responde ao anterior: "faixa rápida, não agora".
@@ -318,6 +337,8 @@ def segmento(seg, cwd, achados, prof):
         else:
             if pos and os.path.basename(pos[0]) == "orca-libera.sh" and "--cria" in resto: achados["despacho"] = True
         return cwd
+    # Só o nível de cima: dentro de bash -c, eval ou $( ) o texto ainda pode mudar antes de chegar ao orca.
+    if "orchestration" in args and not prof: achados["orca"].append((args, cwd))
     for j in range(len(args) - 1):
         if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
         if args[j] == "terminal" and args[j + 1] == "create":
@@ -369,9 +390,18 @@ def principal():
     ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
     cwd = d.get("cwd") or os.getcwd()
     alvos = {}
+    if modo == "papel":
+        # Entrega é cobrada de quem a envia; o spec, só do coordenador (argv[3] é o veredito da passada "bash").
+        cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
+        achados = {"worktree": False, "despacho": False, "escrita": [], "orca": []}
+        analisa(cmd, cwd, achados)
+        m = papel("falta_na_entrega", achados["orca"], cmd)
+        if not m and not sys.argv[3].startswith("WORKER"): m = papel("falta_no_spec", achados["orca"], cmd)
+        if m: print(m)
+        sys.exit(0)
     if modo == "bash":
         cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
-        achados = {"worktree": False, "despacho": False, "escrita": []}
+        achados = {"worktree": False, "despacho": False, "escrita": [], "orca": []}
         analisa(cmd, cwd, achados)
         for caminho, base in achados["escrita"]:
             a = alvo_prod(caminho, base)
@@ -411,13 +441,15 @@ def principal():
 try: principal()
 except Exception as e:
     # Erro interno (timeout do git, NUL no caminho, JSON inesperado) não libera: o shell bloqueia ERRO no Orca, salvo worker.
+    if modo == "papel": sys.exit(0)  # aqui a saída é a própria mensagem de bloqueio
     try:
         text = ler_transcript()
         if text is not None and eh_worker_orca(text): print("WORKER"); sys.exit(0)
     except Exception: pass
     print("ERRO\t" + re.sub(r"\s+", " ", f"{type(e).__name__}: {e}")[:120])
 PYEOF
-estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1"; }
+# -X utf8 (que o -I não ignora): sem ele, no Windows com Python <= 3.14 a página ANSI corrompe a entrada e derruba a saída.
+estado() { printf '%s' "$in" | "$py" -I -X utf8 -c "$PY" "$1" "$(dirname "$0")" "${2:-}"; }
 erro_interno() { bloqueia "Hook despacho-orca não conseguiu verificar a chamada (${1#*	}), então ela fica bloqueada na sessão coordenadora no Orca: trabalho vai para worker do Orca (skill delegacao); se a chamada é legítima, mostre este erro ao usuário."; }
 
 motivo=""
@@ -486,7 +518,14 @@ else
         motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta."
     fi
 fi
-[ -z "$motivo" ] && exit 0
+if [ -z "$motivo" ]; then
+    # Spec e evidência por último e noutro processo: falha do papel.py não libera o que as guardas acima negam.
+    if [ -n "${est+x}" ] && printf '%s' "$in" | grep -qE 'worker_done|worker-start'; then
+        falta=$(estado papel "$est")
+        [ -n "$falta" ] && orca_ativo && bloqueia "$falta"
+    fi
+    exit 0
+fi
 orca_ativo || exit 0
 if [ -n "$checa_worker" ] && [ -n "$py" ]; then
     [ "$(estado agent)" = "WORKER" ] && exit 0

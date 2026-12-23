@@ -15,8 +15,8 @@ decisao_out=""
 motivo=""
 
 if [ -n "$py" ]; then
-    resultado=$(printf '%s' "$in" | "$py" -I -c '
-import json, os, re, subprocess, sys, time
+    resultado=$(printf '%s' "$in" | "$py" -I -X utf8 -c '
+import json, os, re, runpy, subprocess, sys, time
 
 raw_in = sys.stdin.read()
 try:
@@ -33,7 +33,8 @@ cwd = data.get("cwd") or os.getcwd()
 config_dirs = [os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else []
 
 def out(tipo, msg):
-    print(f"{tipo}\t{msg}")
+    # Surrogate solto no comando não pode derrubar a decisão: saída vazia libera.
+    print(f"{tipo}\t{msg}".encode("utf-8", "replace").decode())
     sys.exit(0)
 
 # --- Orca ativo? (memoizado) ---
@@ -103,34 +104,56 @@ def extrair_dispatch_ids_usuario(text):
             ids.extend(DISPATCH_RE.findall(t))
     return ids
 
+def dono_do_dispatch(did, handle, espera):
+    # Status do dispatch se for deste terminal; False = não é; None = o Orca não respondeu.
+    cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
+    try:
+        r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=espera)
+        if r.returncode == 0:
+            try:
+                res = json.loads(r.stdout)
+            except Exception:
+                res = None
+            if isinstance(res, dict):
+                if res.get("ok") is True:
+                    if not re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout):
+                        return False
+                    try:
+                        return str(res["result"]["dispatch"]["status"])
+                    except (KeyError, TypeError):
+                        return ""
+                if res.get("ok") is False:
+                    return False
+        else:
+            err_low = (r.stderr or "").lower()
+            out_compact = re.sub(r"\s+", "", r.stdout or "")
+            if "not found" in err_low or "\"ok\":false" in out_compact:
+                return False
+    except Exception:
+        pass
+    return None
+
 def eh_worker_orca(text):
     ids = extrair_dispatch_ids_usuario(text)
     if not ids:
         return False
-    did = ids[-1]
     handle = os.environ.get("ORCA_TERMINAL_HANDLE") or ""
-    if handle and orca_no_ar():
-        cmd_orca = os.environ.get("ORCA_CLI_COMMAND") or "orca"
-        try:
-            r = subprocess.run([cmd_orca, "orchestration", "worker-show", "--dispatch", did, "--json", "--full"], capture_output=True, text=True, timeout=3)
-            if r.returncode == 0:
-                try:
-                    res = json.loads(r.stdout)
-                except Exception:
-                    res = None
-                if isinstance(res, dict):
-                    if res.get("ok") is True:
-                        return bool(re.search(r"\"assigneeHandle\"\s*:\s*\"" + re.escape(handle) + r"\"", r.stdout))
-                    if res.get("ok") is False:
-                        return False
-            else:
-                err_low = (r.stderr or "").lower()
-                out_compact = re.sub(r"\s+", "", r.stdout or "")
-                if "not found" in err_low or "\"ok\":false" in out_compact:
-                    return False
-        except Exception:
-            pass
-    return True
+    if not (handle and orca_no_ar()):
+        return True
+    # Posição no texto não diz qual é o vigente (citação e resumo de compactação vêm depois): quem decide é o Orca.
+    recentes = list(dict.fromkeys(reversed(ids)))
+    if dono_do_dispatch(recentes[0], handle, 3) is not False:
+        return True
+    # Anterior só se for deste terminal e em andamento (ex-worker que virou coordenador não conta); com prazo,
+    # porque hook que estoura o timeout libera a chamada.
+    prazo = time.monotonic() + 2
+    for did in recentes[1:]:
+        resta = prazo - time.monotonic()
+        if resta <= 0:
+            break
+        if dono_do_dispatch(did, handle, resta) in ("pending", "dispatched"):
+            return True
+    return False
 
 tp = data.get("transcript_path") or data.get("transcriptPath") or ""
 tp_text = ""
@@ -585,8 +608,9 @@ def is_remote_action(seg, toks, exe):
     return False
 
 needs_remote = False
+entregas = []
 
-def inspect(text):
+def inspect(text, topo=False):
     global needs_remote
     for seg in split_segments(text):
         for sub in substitutions(seg):
@@ -594,6 +618,8 @@ def inspect(text):
         toks = clean_command(seg)
         if not toks: continue
         exe = exe_base(toks[0])
+        if topo and "orchestration" in toks and exe not in ("echo", "printf"):
+            entregas.append(words(seg))
         if exe == "agent-pool" and len(toks) >= 3 and toks[1] == "config" and toks[2] == "set":
             out("DENY", "Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel \"Agent Pool\" no Orca ou manualmente no terminal.")
         if writes_protected(seg, toks, exe):
@@ -616,13 +642,19 @@ def inspect(text):
         if is_remote_action(seg, toks, exe):
             needs_remote = True
 
-inspect(strip_heredoc_bodies(cmd))
+inspect(strip_heredoc_bodies(cmd), topo=True)
 
 if needs_remote:
     if tem_transcript_humano and formato in ("agy", "codex"):
         out("ASK", "Ação remota exige aprovação expressa do usuário antes de executar.")
     out("DENY", "Comando remoto bloqueado neste agente: ação em servidor ou push/PR só na sessão principal, com aprovação do usuário por comando.")
-' "$formato")
+
+# A evidência vem depois de tudo: falha no papel.py não libera o que as outras guardas negam.
+for palavras in entregas:
+    try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](palavras, cwd, cmd)
+    except BaseException: falta = None
+    if falta: out("DENY", falta)
+' "$formato" "$(dirname "$0")")
     decisao_out=${resultado%%$'\t'*}
     motivo=${resultado#*$'\t'}
     [ -n "$resultado" ] || { decisao_out=""; motivo=""; }

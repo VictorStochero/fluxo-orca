@@ -20,7 +20,7 @@ INI='<!-- fluxo-orca:inicio -->'; FIM='<!-- fluxo-orca:fim -->'
 WIN=0; command -v cygpath >/dev/null 2>&1 && WIN=1
 
 exp() { case "$1" in "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; *) printf '%s' "$1" ;; esac; }
-py() { local p; for p in python3 python; do "$p" -c '' 2>/dev/null && { "$p" -I "$aqui/grava-hook.py" "$@"; return; }; done; echo 'instala-agente: precisa de python' >&2; return 1; }
+py() { local p; for p in python3 python; do "$p" -c '' 2>/dev/null && { "$p" -I -X utf8 "$aqui/grava-hook.py" "$@"; return; }; done; echo 'instala-agente: precisa de python' >&2; return 1; }
 passo() { # estado descrição: estado = ja | novo
     case "$1" in
         ja) echo "  [ja instalado] $2" ;;
