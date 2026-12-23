@@ -608,7 +608,7 @@ def is_remote_action(seg, toks, exe):
 
 needs_remote = False
 
-def inspect(text):
+def inspect(text, topo=False):
     global needs_remote
     for seg in split_segments(text):
         for sub in substitutions(seg):
@@ -616,8 +616,8 @@ def inspect(text):
         toks = clean_command(seg)
         if not toks: continue
         exe = exe_base(toks[0])
-        if "orchestration" in toks and exe not in ("echo", "printf"):
-            try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](toks, cwd, cmd)
+        if topo and "orchestration" in toks and exe not in ("echo", "printf"):
+            try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](words(seg), cwd, cmd)
             except Exception: falta = None
             if falta: out("DENY", falta)
         if exe == "agent-pool" and len(toks) >= 3 and toks[1] == "config" and toks[2] == "set":
@@ -642,7 +642,7 @@ def inspect(text):
         if is_remote_action(seg, toks, exe):
             needs_remote = True
 
-inspect(strip_heredoc_bodies(cmd))
+inspect(strip_heredoc_bodies(cmd), topo=True)
 
 if needs_remote:
     if tem_transcript_humano and formato in ("agy", "codex"):

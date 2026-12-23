@@ -1,10 +1,12 @@
 # Travas do spec (worker-start) e da entrega (worker_done), usadas por despacho-orca.sh e guarda-externos.sh.
-# args: palavras de um comando já separado; bruto: o comando inteiro, para ler corpo de heredoc.
-# As duas funções devolvem a mensagem de bloqueio ou None, e erro (Orca fora, JSON inesperado) libera.
-import json, os, re, subprocess, unicodedata
+# args: palavras de um comando do nível de cima, já separado; bruto: o comando inteiro, como foi escrito.
+# Só barra com o texto integral e certo em mãos: o que não se lê com certeza passa, e erro (Orca fora, JSON inesperado) também.
+# As duas funções devolvem a mensagem de bloqueio ou None.
+import hashlib, json, os, re, subprocess, time, unicodedata
 
 PAPEIS = "escritor|revisor|auditor|verificador|segunda-opiniao|consulta|mecanico"
 SECOES = ("Comportamento final", "Fora do escopo", "Casos")
+MUDA_DIR = re.compile(r"(?:^|[\s;&|({])(?:cd|pushd|popd|chdir|sl|set-location|push-location)(?=$|[\s;&|])", re.I)
 
 
 def _norm(t):
@@ -44,21 +46,28 @@ def _orca(*args):
     return json.loads(r.stdout)["result"]
 
 
+def _literal(flag, v, bruto):
+    # Certo = depois da flag o comando traz o valor inteiro: entre aspas simples, ou sem nada que o shell expanda.
+    formas = [f"'{v}'"]
+    if not re.search(r"[$`\\]", v):
+        formas.append(f'"{v}"')
+        if not re.search(r"\s", v):
+            formas.append(v)
+    return any(re.search(re.escape(flag) + r"(?:=|\s+)" + re.escape(f) + r"(?=$|[\s;&|)<>])", bruto) for f in formas)
+
+
 def _texto(args, flag, cwd, bruto):
-    # Texto de --spec/--body, ou do arquivo em --spec-file/--body-file. None = não dá para ler antes de o comando rodar.
+    # Texto de --spec/--body, ou do arquivo em --spec-file/--body-file. None = não dá para ter certeza do que será enviado.
     v = _valor(args, flag)
     if v is not None:
-        if v.startswith("$") and v[1:2] not in ("(", "{") and "\\n" in v:  # $'...\n...'
-            return v[1:].replace("\\n", "\n")
-        if v.lstrip()[:1] in ("$", "`"):
-            return bruto if "<<" in v else None
-        return v
+        return v if _literal(flag, v, bruto) else None
     arq = _valor(args, flag + "-file")
-    if arq == "-":
-        return bruto if "<<" in bruto else None
-    if not arq:
+    # Nome que aparece de novo no comando pode estar sendo gravado nele: o que está no disco não vale.
+    if not arq or arq == "-" or bruto.count(os.path.basename(arq)) != 1:
         return None
     arq = os.path.expanduser(re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", arq))
+    if not os.path.isabs(arq) and MUDA_DIR.search(bruto):
+        return None
     try:
         with open(os.path.join(cwd, arq), encoding="utf-8", errors="replace") as f:
             return f.read(500000)
@@ -66,53 +75,77 @@ def _texto(args, flag, cwd, bruto):
         return None
 
 
+def _barra(chave, mensagem):
+    # Teto de 2 bloqueios por despacho: na 3ª tentativa passa, e nenhum engano da trava fica sem saída.
+    # Vence em 30 min, e não num despacho certo: outro com as mesmas flags no mesmo comando zeraria a conta a cada tentativa.
+    marca = os.path.join(os.path.expanduser("~/.cache/fluxo-orca-travas"), chave)
+    os.makedirs(os.path.dirname(marca), exist_ok=True)
+    with open(marca, "a+") as f:
+        if time.time() - os.path.getmtime(marca) > 1800:
+            f.truncate(0)
+        f.seek(0)
+        if len(f.read()) >= 2:
+            return None
+        f.write("x")
+    return mensagem + " Se o hook leu errado, repita o mesmo comando: a 3ª tentativa passa."
+
+
+def _despacho(args, cwd):
+    # O mesmo despacho entre tentativas: os argumentos sem o texto do --spec, que muda ao corrigir.
+    resto = [a for k, a in enumerate(args) if not (a.startswith("--spec=") or a == "--spec" or (k and args[k - 1] == "--spec"))]
+    return hashlib.sha1(json.dumps([cwd, resto]).encode()).hexdigest()
+
+
 def falta_no_spec(args, cwd, bruto):
     try:
-        if not _verbo(args, "worker-start") or "--help" in args:
+        # --retry-of repete a task que falhou, e o Orca não edita spec: cobrar aqui não teria saída.
+        if not _verbo(args, "worker-start") or "--help" in args or _valor(args, "--retry-of") is not None:
             return None
-        spec = _texto(args, "--spec", cwd, bruto)
         task = _valor(args, "--task")
-        if task and _valor(args, "--spec") is None and _valor(args, "--spec-file") is None:
+        por_task = bool(task) and _valor(args, "--spec") is None and _valor(args, "--spec-file") is None
+        if por_task:
             run = _valor(args, "--run")
             tasks = _orca("task-list", "--full", *(["--run", run] if run else []))["tasks"]
             spec = next((t.get("spec") for t in tasks if t.get("id") == task), None)
+        else:
+            spec = _texto(args, "--spec", cwd, bruto)
         if spec is None:
             return None
         papel = _papel(spec)
+        falta = ""
         if not papel:
             falta = 'a linha "Papel: ..."'
-        elif papel != "escritor":
-            return None
-        else:
+        elif papel == "escritor":
             falta = ", ".join(f'a seção "{s}"' for s in SECOES if not _tem(_norm(spec), s.lower()))
-            if not falta:
-                return None
+        if not falta:
+            return None
+        msg = (f'Spec do worker-start sem {falta}. Todo spec leva a linha "Papel: {PAPEIS}" (um valor); '
+               'com Papel escritor, leva também as seções "Comportamento final", "Fora do escopo" e "Casos" (título com ou sem #).')
+        if por_task:
+            msg += " O Orca não edita o spec de uma task: recrie com task-create (ou use --spec-file) e despache a nova."
+        return _barra(_despacho(args, cwd), msg)
     except Exception:
         return None
-    return (f'Spec do worker-start sem {falta}. Todo spec leva a linha "Papel: {PAPEIS}" (um valor); '
-            'com Papel escritor, leva também as seções "Comportamento final", "Fora do escopo" e "Casos" (título com ou sem #).')
 
 
 def falta_na_entrega(args, cwd, bruto):
     try:
-        if not _verbo(args, "send") or _valor(args, "--type") != "worker_done" or _valor(args, "--outcome") == "failed":
+        if not _verbo(args, "send") or _valor(args, "--type") != "worker_done" or re.search(r"--outcome[= ]+[\"']?failed", bruto):
             return None
         did = _valor(args, "--dispatch-id") or ""
         if not re.fullmatch(r"ctx_\w+", did):
             return None
-        spec = _orca("brief", "--dispatch", did)["preamble"].split("=== TASK ===", 1)[-1]
-        if _papel(spec) != "escritor" or _tem(_norm(_texto(args, "--body", cwd, bruto) or ""), "evidencias?(?: por item)?"):
+        corpo = _texto(args, "--body", cwd, bruto)
+        # Sem corpo é certo só quando o comando não traz --body nenhum (aspas quebradas podem engolir a flag).
+        if corpo is None and "--body" not in bruto:
+            corpo = ""
+        if corpo is None or _tem(_norm(corpo), "evidencias?(?: por item)?"):
             return None
-        # Teto de 2 bloqueios por dispatch: a trava não pode prender o worker em laço.
-        marca = os.path.join(os.path.expanduser("~/.cache/fluxo-orca-evidencia"), did)
-        os.makedirs(os.path.dirname(marca), exist_ok=True)
-        with open(marca, "a+") as f:
-            f.seek(0)
-            if len(f.read()) >= 2:
-                return None
-            f.write("x")
+        spec = _orca("brief", "--dispatch", did)["preamble"].split("=== TASK ===", 1)[-1]
+        if _papel(spec) != "escritor":
+            return None
+        return _barra(did, 'worker_done de Papel escritor sem a seção "Evidência" no corpo. Falta: o título "Evidência" em linha própria '
+                           'e, abaixo, caso → o que foi testado ou conferido. Passe o texto em --body ou num arquivo já gravado em '
+                           '--body-file <caminho absoluto>. Se não concluiu, use --outcome failed.')
     except Exception:
         return None
-    return ('worker_done de Papel escritor sem a seção "Evidência" no corpo. Falta: o título "Evidência" em linha própria e, abaixo, '
-            'caso → o que foi testado ou conferido. Passe o texto direto em --body ou num arquivo já gravado em --body-file '
-            '<caminho absoluto>. Se não concluiu, use --outcome failed.')

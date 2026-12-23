@@ -337,7 +337,8 @@ def segmento(seg, cwd, achados, prof):
         else:
             if pos and os.path.basename(pos[0]) == "orca-libera.sh" and "--cria" in resto: achados["despacho"] = True
         return cwd
-    if "orchestration" in args: achados["orca"].append((args, cwd))
+    # Só o nível de cima: dentro de bash -c, eval ou $( ) o texto ainda pode mudar antes de chegar ao orca.
+    if "orchestration" in args and not prof: achados["orca"].append((args, cwd))
     for j in range(len(args) - 1):
         if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
         if args[j] == "terminal" and args[j + 1] == "create":
