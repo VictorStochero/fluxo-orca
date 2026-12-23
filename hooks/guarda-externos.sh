@@ -15,7 +15,7 @@ decisao_out=""
 motivo=""
 
 if [ -n "$py" ]; then
-    resultado=$(printf '%s' "$in" | "$py" -I -c '
+    resultado=$(printf '%s' "$in" | "$py" -I -X utf8 -c '
 import json, os, re, runpy, subprocess, sys, time
 
 raw_in = sys.stdin.read()
@@ -33,7 +33,8 @@ cwd = data.get("cwd") or os.getcwd()
 config_dirs = [os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else []
 
 def out(tipo, msg):
-    print(f"{tipo}\t{msg}")
+    # Surrogate solto no comando não pode derrubar a decisão: saída vazia libera.
+    print(f"{tipo}\t{msg}".encode("utf-8", "replace").decode())
     sys.exit(0)
 
 # --- Orca ativo? (memoizado) ---
@@ -607,6 +608,7 @@ def is_remote_action(seg, toks, exe):
     return False
 
 needs_remote = False
+entregas = []
 
 def inspect(text, topo=False):
     global needs_remote
@@ -617,9 +619,7 @@ def inspect(text, topo=False):
         if not toks: continue
         exe = exe_base(toks[0])
         if topo and "orchestration" in toks and exe not in ("echo", "printf"):
-            try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](words(seg), cwd, cmd)
-            except Exception: falta = None
-            if falta: out("DENY", falta)
+            entregas.append(words(seg))
         if exe == "agent-pool" and len(toks) >= 3 and toks[1] == "config" and toks[2] == "set":
             out("DENY", "Alteração da configuração do agent-pool bloqueada para agentes: ajuste pelo painel \"Agent Pool\" no Orca ou manualmente no terminal.")
         if writes_protected(seg, toks, exe):
@@ -648,6 +648,12 @@ if needs_remote:
     if tem_transcript_humano and formato in ("agy", "codex"):
         out("ASK", "Ação remota exige aprovação expressa do usuário antes de executar.")
     out("DENY", "Comando remoto bloqueado neste agente: ação em servidor ou push/PR só na sessão principal, com aprovação do usuário por comando.")
+
+# A evidência vem depois de tudo: falha no papel.py não libera o que as outras guardas negam.
+for palavras in entregas:
+    try: falta = runpy.run_path(os.path.join(sys.argv[2], "papel.py"))["falta_na_entrega"](palavras, cwd, cmd)
+    except BaseException: falta = None
+    if falta: out("DENY", falta)
 ' "$formato" "$(dirname "$0")")
     decisao_out=${resultado%%$'\t'*}
     motivo=${resultado#*$'\t'}

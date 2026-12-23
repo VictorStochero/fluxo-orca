@@ -19,11 +19,15 @@ printf 'resumo sem a seção\n' > "$tmp/nada.md"
 printf 'faça Y\n' > "$tmp/outro.md"
 
 # Orca falso: brief devolve o preâmbulo com o spec do dispatch; task-list devolve os specs das tasks.
+# Como o real, fala UTF-8 sem escapar o acento.
+real=$(command -v python3)
 mkdir "$tmp/bin"
 cat > "$tmp/bin/orca" <<E
-#!/usr/bin/env python3
+#!$real -IXutf8
 import json, sys
+json.dumps = lambda o, _d=json.dumps: _d(o, ensure_ascii=False)
 specs = {"ctx_e": "Papel: escritor\nfaça", "ctx_f": "Papel: escritor\nfaça", "ctx_r": "Papel: revisor\nolhe", "ctx_s": "faça",
+         "ctx_a": "Papel: escritor\nÍndice → Á “ok”", "task_mec": "Papel: mecânico",
          "task_bom": "$(printf '%s' "$bom" | sed ':a;N;$!ba;s/\n/\\n/g')", "task_sem": "faça", "task_rev": "Papel: revisor"}
 a = sys.argv[1:]
 if a[:1] == ["status"]: sys.exit(0)
@@ -38,12 +42,24 @@ else:
 E
 chmod +x "$tmp/bin/orca"
 
-jstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+# ANSI=1 simula o Windows com Python <= 3.14: sem "-X utf8", a página ANSI vale para stdio, open() e subprocess.
+mkdir "$tmp/ansi"
+latin=$(locale -a 2>/dev/null | grep -im1 'iso88591$')
+cat > "$tmp/ansi/python3" <<A
+#!/bin/bash
+for a in "\$@"; do [ "\$a" = utf8 ] && exec $real "\$@"; done
+args=(); for a in "\$@"; do [ "\$a" = -I ] || args+=("\$a"); done  # -I ignoraria PYTHONIOENCODING
+LC_ALL=$latin PYTHONIOENCODING=cp1252 exec $real -X utf8=0 "\${args[@]}"
+A
+chmod +x "$tmp/ansi/python3"; cp "$tmp/ansi/python3" "$tmp/ansi/python"
+caminho="${ANSI:+$tmp/ansi:}$tmp/bin:$PATH"
+# Como o harness, manda o acento em UTF-8, sem escapar.
+jstr() { "$real" -X utf8 -c 'import json,sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$1"; }
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"delegacao"}}]}}\n' > "$tmp/coord.jsonl"
 printf '{"type":"user","message":{"content":"orca orchestration send --type worker_done --dispatch-id ctx_e"}}\n' > "$tmp/worker.jsonl"
 despacho() { # comando [transcript]: código de saída em rc, mensagem em msg
     msg=$(printf '{"tool_name":"%s","cwd":%s,"transcript_path":"%s","tool_input":{"command":%s}}' "${TOOL:-Bash}" "$(jstr "$tmp")" "${2:-$tmp/coord.jsonl}" "$(jstr "$1")" \
-        | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$tmp/bin:$PATH" bash "$DESPACHO" 2>&1); rc=$?
+        | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" bash "$DESPACHO" 2>&1); rc=$?
 }
 confere() { # esperado descrição comando [transcript] [trecho da mensagem]
     [ -n "${MANTEM:-}" ] || rm -rf "$tmp/.cache/fluxo-orca-travas"
@@ -132,13 +148,18 @@ entrega() { # esperado descrição comando: cada caso começa sem bloqueios cont
     confere "$1" "despacho: $2" "$3" "$W"
     guarda "$1" "$2" "$3"
 }
-guarda() { # esperado descrição comando, no formato codex
+guarda() { # esperado descrição comando [trecho do motivo] [entrada JSON pronta], no formato codex
     rm -rf "$tmp/.cache/fluxo-orca-travas"
-    local s r=LIVRE
-    s=$(printf '{"tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' "$(jstr "$tmp")" "$(jstr "$3")" \
-        | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$tmp/bin:$PATH" bash "$GUARDA" codex 2>&1)
+    local s r=LIVRE entrada=${5:-}
+    [ -n "$entrada" ] || entrada=$(printf '{"tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' "$(jstr "$tmp")" "$(jstr "$3")")
+    s=$(printf '%s' "$entrada" | env HOME="$tmp" TERM_PROGRAM=Orca PATH="$caminho" bash "$GUARDA" codex 2>&1)
     [[ $s == *'"deny"'* ]] && r=BLOQ
-    if [ "$r" = "$1" ]; then ok "$1: guarda: $2"; else ruim "esperado $1, veio $r: guarda: $2: $s"; fi
+    if [ "$r" = "$1" ] && { [ -z "${4:-}" ] || [[ $s == *"$4"* ]]; }; then ok "$1: guarda: $2"; else ruim "esperado $1, veio $r: guarda: $2: $s"; fi
+}
+protege() { # esperado descrição entrada-JSON
+    local r=LIVRE
+    printf '%s' "$3" | env HOME="$tmp" PATH="$caminho" bash "$raiz/hooks/protege-config.sh" >/dev/null 2>&1; [ $? = 2 ] && r=BLOQ
+    if [ "$r" = "$1" ]; then ok "$1: protege-config: $2"; else ruim "esperado $1, veio $r: protege-config: $2"; fi
 }
 entrega BLOQ 'sem seção' "$feito --body 'feito, testado'"
 entrega BLOQ 'sem corpo' "$feito"
@@ -209,5 +230,47 @@ echo "== comando de prova do GUIA"
 prova=$(grep -o 'orca orchestration worker-start --agent <id>[^`]*' "$raiz/GUIA.md" | sed 's/<id>/codex/; s#<wt>#/tmp#')
 confere LIVRE 'GUIA: prova de despacho' "$prova"
 
-echo "== $total casos, $falhas falhas"
-[ "$falhas" = 0 ]
+echo "== acento e bytes que o cp1252 não tem (Á, Í, ”)"
+printf '\xef\xbb\xbfPapel: revisor\n' > "$tmp/bom8.md"
+printf 'Papel: mec\xe2nico\n' > "$tmp/ansi.md"
+printf '\xff\xfeP\0a\0p\0e\0l\0' > "$tmp/utf16.md"
+confere LIVRE 'spec-file com BOM' "$ws --spec-file $tmp/bom8.md"
+confere LIVRE 'spec-file gravado em ANSI (PowerShell 5.1) não se lê com certeza' "$ws --spec-file $tmp/ansi.md"
+confere LIVRE 'spec-file em UTF-16' "$ws --spec-file $tmp/utf16.md"
+confere LIVRE 'task de mecânico' "$ws --task task_mec"
+confere BLOQ 'spec com acento sem Papel' "$ws --spec 'Índice → Á “ok”'" '' 'a linha "Papel'
+entrega BLOQ 'brief com Í, Á e →, corpo sem a seção' "${feito/ctx_e/ctx_a} --body x"
+entrega LIVRE 'brief com Í e corpo acentuado com a seção' "${feito/ctx_e/ctx_a} --body '## Evidência
+- Á → “ok”'"
+guarda BLOQ 'sem evidência e git push' "$feito --body x && git push" 'Comando remoto'
+guarda BLOQ 'com evidência e git push' "$feito --body '## Evidência
+- Á → “ok”' && git push" 'Comando remoto'
+guarda BLOQ 'git push com bytes fora do cp1252' 'git push origin main # Á “ok”' 'Comando remoto'
+confere BLOQ 'git worktree add com bytes fora do cp1252' 'git worktree add ../Á'
+alvo="$tmp/.claude/settings.json"
+protege BLOQ 'grava config protegida, com Á' "$(printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":%s}}' "$tmp" "$(jstr "echo x > $alvo # Á “ok”")")"
+meio=$(printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"echo x > %s # \\ud800"}}' "$tmp" "$alvo")
+guarda BLOQ 'surrogate solto na mensagem não derruba a guarda' - 'arquivo protegido' "$meio"
+protege BLOQ 'surrogate solto na mensagem' "$meio"
+
+echo "== falha do papel.py não libera o que outra guarda nega"
+falha() { # descrição corpo-da-função
+    mkdir -p "$tmp/q"; cp "$raiz/hooks/guarda-externos.sh" "$raiz/hooks/despacho-orca.sh" "$tmp/q/"
+    printf 'import os\ndef falta_na_entrega(*a):\n    %s\nfalta_no_spec = falta_na_entrega\n' "$2" > "$tmp/q/papel.py"
+    local DESPACHO="$tmp/q/despacho-orca.sh" GUARDA="$tmp/q/guarda-externos.sh"
+    guarda BLOQ "$1: worker_done && git push" "$feito --body x && git push" 'Comando remoto'
+    confere BLOQ "$1: worker_done && git worktree add" "$feito --body x && git worktree add ../x" '' 'git worktree add'
+    confere BLOQ "$1: worker-start && grava produção" "$ws --spec x && echo y > $raiz/hooks/papel.py" '' 'faixa rápida'
+}
+falha 'SystemExit' 'raise SystemExit(0)'
+falha 'processo morto' 'os._exit(0)'
+falha 'mensagem não imprimível' 'return "\ud800"'
+
+echo "== toda chamada de Python dos .sh em UTF-8"
+sem=$(grep -rnE '(python3|"\$py"|"\$p") +-' "$raiz/hooks" "$raiz/skills" --include='*.sh' | grep -vF -e "-c ''" -e 'X utf8')
+if [ -z "$sem" ]; then ok 'nenhuma sem -X utf8'; else ruim "sem -X utf8: $sem"; fi
+
+echo "== $total casos, $falhas falhas${ANSI:+ (página ANSI)}"
+[ "$falhas" = 0 ]; st=$?
+[ -n "${ANSI:-}" ] || { echo "== a matriz inteira de novo, na página ANSI"; ANSI=1 bash "$0" || st=1; }
+exit $st

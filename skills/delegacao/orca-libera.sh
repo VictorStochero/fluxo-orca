@@ -34,7 +34,7 @@ for d in "$@"; do
             outro="?"
             # Terminal reaproveitado: algum dispatch não encerrado do mesmo run ainda o usa. Ilegível → "?" (não fecha).
             if [ -n "$h" ] && [ -n "$run" ] && [ -n "$py" ]; then
-                outro=$(orca orchestration worker-list --run "$run" --json --full 2>/dev/null | ORCA_H="$h" ORCA_D="$d" "$py" -I -c '
+                outro=$(orca orchestration worker-list --run "$run" --json --full 2>/dev/null | ORCA_H="$h" ORCA_D="$d" "$py" -I -X utf8 -c '
 import json, os, sys
 try: ws = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())[0]["result"]["workers"]
 except Exception: print("?"); sys.exit()

@@ -29,7 +29,7 @@ cota() {
     local json linhas novas
     # Falha ou timeout: sem aviso e sem esquecer o que já foi avisado.
     json=$(timeout 120 "$pool" status --json 2>/dev/null) || return 1
-    linhas=$(printf '%s' "$json" | "$py" -I -c '
+    linhas=$(printf '%s' "$json" | "$py" -I -X utf8 -c '
 import json, sys
 try: contas = json.load(sys.stdin)["pool"]["contas"]
 except (ValueError, KeyError, TypeError): sys.exit(1)
@@ -53,7 +53,7 @@ for c in contas:
 # Confere somente sinais de saúde que o Orca não notifica por mensagem.
 confere() {
     orca orchestration worker-list "${run[@]}" --json --full > "$lista" 2>/dev/null
-    ORCA_ARQ="$lista" ORCA_PARADO="$parado" "$py" -I - <<'EOF'
+    ORCA_ARQ="$lista" ORCA_PARADO="$parado" "$py" -I -X utf8 - <<'EOF'
 import json, os, re, shutil, subprocess, sys, time
 orca = shutil.which("orca") or "orca"  # no Windows o subprocess só acha .exe sem caminho; which respeita o PATHEXT (.cmd)
 sys.stdout.reconfigure(encoding="utf-8")
@@ -149,7 +149,7 @@ EOF
 
 # --peek lista sem marcar como lida: o coordenador lê com o check normal ao acordar.
 mensagens() {
-    orca orchestration check "${run[@]}" --peek --json 2>/dev/null | "$py" -I -c '
+    orca orchestration check "${run[@]}" --peek --json 2>/dev/null | "$py" -I -X utf8 -c '
 import json, sys
 try: ms = json.load(sys.stdin)["result"].get("messages") or []
 except Exception: sys.exit(1)

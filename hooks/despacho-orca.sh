@@ -10,7 +10,7 @@ FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pe
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
 # Fable fora do uso (custo alto sem ganho visível): vale mesmo com o Orca fora do ar.
 # Só o que a chamada pede: o modelo da própria sessão é escolha do usuário. Sem python3, olha o JSON inteiro.
-ti=$(printf '%s' "$in" | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
+ti=$(printf '%s' "$in" | python3 -I -X utf8 -c'import json,sys; print(json.dumps(json.load(sys.stdin).get("tool_input", {})))' 2>/dev/null) || ti=$in
 if printf '%s' "$ti" | grep -qiE '"model"[[:space:]]*:[[:space:]]*"[^"]*fable|--model[= ]+[^ ]*fable'; then
     bloqueia "Fable fora do uso (decisão do usuário): use opus, sonnet ou haiku."
 fi
@@ -390,12 +390,19 @@ def principal():
     ti = d.get("tool_input") if isinstance(d.get("tool_input"), dict) else {}
     cwd = d.get("cwd") or os.getcwd()
     alvos = {}
+    if modo == "papel":
+        # Entrega é cobrada de quem a envia; o spec, só do coordenador (argv[3] é o veredito da passada "bash").
+        cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
+        achados = {"worktree": False, "despacho": False, "escrita": [], "orca": []}
+        analisa(cmd, cwd, achados)
+        m = papel("falta_na_entrega", achados["orca"], cmd)
+        if not m and not sys.argv[3].startswith("WORKER"): m = papel("falta_no_spec", achados["orca"], cmd)
+        if m: print(m)
+        sys.exit(0)
     if modo == "bash":
         cmd = ti.get("command") if isinstance(ti.get("command"), str) else ""
         achados = {"worktree": False, "despacho": False, "escrita": [], "orca": []}
         analisa(cmd, cwd, achados)
-        # A evidência é cobrada antes da isenção de worker: é dele o worker_done.
-        if (m := papel("falta_na_entrega", achados["orca"], cmd)): print("SEMEVIDENCIA\t" + m); sys.exit(0)
         for caminho, base in achados["escrita"]:
             a = alvo_prod(caminho, base)
             if a: alvos.setdefault(a[0], set()).add(a[1])
@@ -419,7 +426,6 @@ def principal():
     if modo == "bash" and achados["despacho"]:
         if text is None: print("SEMTP"); sys.exit(0)
         if not SKILL_RE.search(text): print("SEMSKILL"); sys.exit(0)
-        if (m := papel("falta_no_spec", achados["orca"], cmd)): print("SEMSPEC\t" + m); sys.exit(0)
         if not alvos: sys.exit(0)
     pref = "" if modo == "edit" else "ESCRITA_"
     nomes = ", ".join(sorted(r or "(arquivos do patch)" for v in alvos.values() for r in v))
@@ -435,13 +441,15 @@ def principal():
 try: principal()
 except Exception as e:
     # Erro interno (timeout do git, NUL no caminho, JSON inesperado) não libera: o shell bloqueia ERRO no Orca, salvo worker.
+    if modo == "papel": sys.exit(0)  # aqui a saída é a própria mensagem de bloqueio
     try:
         text = ler_transcript()
         if text is not None and eh_worker_orca(text): print("WORKER"); sys.exit(0)
     except Exception: pass
     print("ERRO\t" + re.sub(r"\s+", " ", f"{type(e).__name__}: {e}")[:120])
 PYEOF
-estado() { printf '%s' "$in" | "$py" -I -c "$PY" "$1" "$(dirname "$0")"; }
+# -X utf8 (que o -I não ignora): sem ele, no Windows com Python <= 3.14 a página ANSI corrompe a entrada e derruba a saída.
+estado() { printf '%s' "$in" | "$py" -I -X utf8 -c "$PY" "$1" "$(dirname "$0")" "${2:-}"; }
 erro_interno() { bloqueia "Hook despacho-orca não conseguiu verificar a chamada (${1#*	}), então ela fica bloqueada na sessão coordenadora no Orca: trabalho vai para worker do Orca (skill delegacao); se a chamada é legítima, mostre este erro ao usuário."; }
 
 motivo=""
@@ -493,11 +501,10 @@ else
         est=$(estado bash)
         arqs=${est#*	}
         case "$est" in
-            WORKTREE*|SEMTP*|SEMSKILL*|SEMSPEC*|SEMEVIDENCIA*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
+            WORKTREE*|SEMTP*|SEMSKILL*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
         esac
         case "$est" in
             ERRO*) erro_interno "$est" ;;
-            SEMSPEC*|SEMEVIDENCIA*) bloqueia "$arqs" ;;
             WORKTREE*) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
             SEMTP*) bloqueia "Despacho (worker-start, orca-libera.sh --cria ou terminal create com agente) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
             SEMSKILL*) bloqueia "Antes de despachar (worker-start, orca-libera.sh --cria ou terminal create com agente), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
@@ -511,7 +518,14 @@ else
         motivo="Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta."
     fi
 fi
-[ -z "$motivo" ] && exit 0
+if [ -z "$motivo" ]; then
+    # Spec e evidência por último e noutro processo: falha do papel.py não libera o que as guardas acima negam.
+    if [ -n "${est+x}" ] && printf '%s' "$in" | grep -qE 'worker_done|worker-start'; then
+        falta=$(estado papel "$est")
+        [ -n "$falta" ] && orca_ativo && bloqueia "$falta"
+    fi
+    exit 0
+fi
 orca_ativo || exit 0
 if [ -n "$checa_worker" ] && [ -n "$py" ]; then
     [ "$(estado agent)" = "WORKER" ] && exit 0

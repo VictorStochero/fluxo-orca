@@ -69,8 +69,10 @@ def _texto(args, flag, cwd, bruto):
     if not os.path.isabs(arq) and MUDA_DIR.search(bruto):
         return None
     try:
-        with open(os.path.join(cwd, arq), encoding="utf-8", errors="replace") as f:
-            return f.read(500000)
+        # Só UTF-8 (com ou sem BOM) se lê com certeza: ANSI ou UTF-16 do PowerShell 5.1 passam.
+        with open(os.path.join(cwd, arq), encoding="utf-8-sig") as f:
+            texto = f.read(500000)
+        return None if "\0" in texto else texto
     except (OSError, ValueError):
         return None
 
@@ -145,7 +147,7 @@ def falta_na_entrega(args, cwd, bruto):
         if _papel(spec) != "escritor":
             return None
         return _barra(did, 'worker_done de Papel escritor sem a seção "Evidência" no corpo. Falta: o título "Evidência" em linha própria '
-                           'e, abaixo, caso → o que foi testado ou conferido. Passe o texto em --body ou num arquivo já gravado em '
+                           'e, abaixo, caso -> o que foi testado ou conferido. Passe o texto em --body ou num arquivo já gravado em '
                            '--body-file <caminho absoluto>. Se não concluiu, use --outcome failed.')
     except Exception:
         return None

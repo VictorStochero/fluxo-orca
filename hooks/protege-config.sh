@@ -22,7 +22,7 @@ if [ -z "$py" ]; then
     exit 0
 fi
 
-printf '%s' "$in" | "$py" -I -c '
+printf '%s' "$in" | "$py" -I -X utf8 -c '
 import json, os, re, subprocess, sys, time
 
 try:
