@@ -281,6 +281,21 @@ confere LIVRE "spec: aspas em comentários escondem um comando" "# can't"$'\n'".
 entrega BLOQ 'corpo: cd antes não grava' "cd /tmp && $feito --body-file $tmp/nada.md"
 confere BLOQ 'spec: linha continuada com \' "orca orchestration worker-start \\"$'\n'"  --agent claude --spec-file=$tmp/sem.md"
 
+echo "== agent-pool antes não desliga a conferência (despacho normal)"
+ap='~/.agents/bin/agent-pool'
+for antes in "$ap slot take pessoal res-x &&" "$ap slot swap res-x ctx_1;" "$ap slot release res-x &&" "$ap slot free res-x &&" \
+    "$ap writer --reserve t &&" "$ap status;" "$ap status"$'\n' "\"$ap\" slot take a res-x &&" "'$ap' status &&" "\"\$HOME/.agents/bin/agent-pool\" status &&" \
+    "$tmp/.agents/bin/agent-pool.cmd status &&" "$ap status && $ap slot take a res-x && cd /tmp &&"; do
+    confere BLOQ "spec: confere depois de ${antes//"$tmp"/}" "$antes $ws --spec-file $tmp/sem.md"
+    entrega BLOQ "corpo: confere depois de ${antes//"$tmp"/}" "$antes $feito --body-file $tmp/nada.md"
+done
+for antes in "$ap status |" "$ap status ||" "$ap status &" "$ap status > $tmp/x &&" "$ap status >> $tmp/x;" "$ap status 2>/dev/null &&" "$ap status &> $tmp/x &&" \
+    "orca status | $ap status &&" "x=\$($ap status) &&" "$ap config get a.b &&" "$ap test -- ./gera.sh &&" "$ap slot list &&" "$ap &&" \
+    "agent-pool status &&" "./.agents/bin/agent-pool status &&" "/tmp/agent-pool status &&" "bash $ap status &&" "$ap status && ./gera.sh &&" "($ap status) &&" "orca status > $tmp/x &&" "cd /tmp > $tmp/x &&" "> $tmp/x;"; do
+    confere LIVRE "spec: incerto depois de ${antes//"$tmp"/}" "$antes $ws --spec-file $tmp/sem.md"
+    entrega LIVRE "corpo: incerto depois de ${antes//"$tmp"/}" "$antes $feito --body-file $tmp/nada.md"
+done
+
 echo "== falha do papel.py não libera o que outra guarda nega"
 falha() { # descrição corpo-da-função
     mkdir -p "$tmp/q"; cp "$raiz/hooks/guarda-externos.sh" "$raiz/hooks/despacho-orca.sh" "$tmp/q/"

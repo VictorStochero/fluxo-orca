@@ -56,8 +56,22 @@ def _literal(flag, v, bruto):
     return any(re.search(re.escape(flag) + r"(?:=|\s+)" + re.escape(f) + r"(?=$|[\s;&|)<>])", bruto) for f in formas)
 
 
+def _nao_grava(palavras):
+    # cd, orca e a reserva/consulta do agent-pool (parte do despacho normal) não regravam o spec; redirecionar pode.
+    if any(set(p) <= set("<>&|") and set(p) & set("<>") for p in palavras):
+        return False
+    ini = next((k for k, p in enumerate(palavras) if not re.match(r"\w+=", p)), len(palavras))
+    if ini == len(palavras):
+        return True
+    cmd, args = palavras[ini].replace("\\", "/"), palavras[ini + 1:]
+    if re.sub(r"\.(exe|cmd)$", "", cmd.split("/")[-1]) in ("cd", "orca", "orca-ide") or "ORCA_CLI_COMMAND" in cmd:
+        return True
+    return bool(re.fullmatch(r"(?:~|\$HOME|\$\{HOME\}|(?:[A-Za-z]:)?(?:/[^/]+)*)/\.agents/bin/agent-pool(?:\.cmd)?", cmd)
+                and (args[:1] in (["writer"], ["status"]) or args[:1] == ["slot"] and args[1:2] in (["take"], ["swap"], ["release"], ["free"])))
+
+
 def _disco_vale(arq, bruto):
-    # Antes do comando que lê o arquivo só podem rodar cd e orca: outro comando pode regravá-lo sem citar o nome.
+    # Antes do comando que lê o arquivo só pode rodar o que não o regrava, ligado por && , ; ou quebra de linha.
     # Comentário também é incerto: apóstrofos em dois deles formam uma "string" que esconde o comando do meio.
     if re.search(r"\$\(|`|[<>]\(|(?:^|[\s;&|(])#", bruto):
         return False
@@ -74,9 +88,8 @@ def _disco_vale(arq, bruto):
         if not (p and set(p) <= set(";&|()\n")):
             trecho.append(p)
             continue
-        cmd = next((t for t in trecho if not re.match(r"\w+=", t)), "")
-        nome = re.sub(r"\.(exe|cmd)$", "", cmd.replace("\\", "/").split("/")[-1])
-        if not (nome in ("", "cd", "orca", "orca-ide") or "ORCA_CLI_COMMAND" in cmd):
+        # Pipe, ||, & e parênteses ficam incertos.
+        if p.replace("\n", "") not in ("&&", ";", "") or not _nao_grava(trecho):
             return False
         trecho = []
     return False
