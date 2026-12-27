@@ -18,7 +18,7 @@ Tudo que o Orca oferece é o caminho padrão; outra ferramenta só quando ele n�
 - Comandos com `orca`, ou `ORCA_CLI_COMMAND` quando definido; guia da versão instalada em `orca skills get <skill>`.
 - **Worker não sobe nada**: worker só commita local; push, PR, merge e comentário remoto saem da sessão principal, depois da auditoria, com comando, alvo e efeito apresentados e aprovados um a um.
 - **Hook barrou o worker**: a sessão principal instala ou ativa o pré-requisito (ex.: skill da stack), encerra o dispatch parado e reenvia um worker novo com spec de retomada; nunca desativar, editar ou contornar o hook.
-- **Worktree filho do coordenador**: worktree de tarefa nasce filho do worktree da sessão coordenadora (`--parent-worktree path:<coordenador>`), nunca solto (`--no-parent` é bloqueado por hook); se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa. Worktree criado solto: `orca worktree set --worktree path:<novo> --parent-worktree path:<pai>`.
+- **Worktree filho do coordenador**: worktree de tarefa nasce filho do worktree da sessão coordenadora (`--parent-worktree path:<coordenador>`), nunca solto (`--no-parent` e `--worktree new-top-level` são bloqueados por hook); se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa. Worktree criado solto: `orca worktree set --worktree path:<novo> --parent-worktree path:<pai>`.
 - **Orca sempre limpo**: worktree cuja etapa nossa terminou e que não será reaberto é removido, mesmo que o QA ainda vá testar; workers, terminais e abas de navegador encerrados são liberados (`orca tab close`). Nunca remover com alteração não commitada ou branch sem push.
 
 ## Modelos

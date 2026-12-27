@@ -27,7 +27,13 @@ caso 'carregamento só citado na saída de outro comando: bloqueia' 2 X.php "$ch
     '{"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"{\"content\":\"Launching skill: laravel-best-practices\"}"}]}}'
 caso 'skill carregado: libera' 0 X.php "$chamada" \
     '{"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Launching skill: laravel-best-practices"}]}}'
+caso 'mensagem impressa por outro comando: bloqueia' 2 X.php "$chamada" \
+    '{"message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"echo"}}]}}' \
+    '{"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"Launching skill: laravel-best-practices"}]}}'
+caso 'mensagem gravada por Write: bloqueia' 2 X.php "$chamada" \
+    '{"message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Write","input":{"file_path":"/x","content":"Launching skill: laravel-best-practices"}}]}}'
 caso 'skill carregado de um plugin: libera' 0 X.php \
+    '{"message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"boost:laravel-best-practices"}}]}}' \
     '{"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Launching skill: boost:laravel-best-practices"}]}}'
 caso 'arquivo que não é .php: libera' 0 x.md '{"message":{"role":"user","content":"oi"}}'
 

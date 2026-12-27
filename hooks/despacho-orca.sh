@@ -4,7 +4,7 @@
 # - Num terminal do Orca com Orca no ar (sessão que não é worker): trabalho vai como worker do Orca, em worktree criado pelo Orca;
 #   Agent tool só por lista fixa; escritor nativo e edição direta (Edit/Write ou Bash que grava em produção, até 3 arquivos)
 #   só com "faixa rápida" pedida pelo dono; worker-start, orca-libera.sh --cria e terminal create com agente exigem a skill delegacao;
-#   git worktree add, worktree solto (--no-parent) e -p bloqueados. Erro interno da análise bloqueia Bash/Edit (fail-closed), salvo worker.
+#   git worktree add, worktree solto (--no-parent, new-top-level) e -p bloqueados. Erro interno da análise bloqueia Bash/Edit (fail-closed), salvo worker.
 in=$(cat)
 FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pede ou pergunte ao usuário."
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
