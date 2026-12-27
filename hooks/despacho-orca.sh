@@ -340,7 +340,9 @@ def segmento(seg, cwd, achados, prof):
     # Só o nível de cima: dentro de bash -c, eval ou $( ) o texto ainda pode mudar antes de chegar ao orca.
     if "orchestration" in args and not prof: achados["orca"].append((args, cwd))
     for j in range(len(args) - 1):
-        if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
+        if args[j] == "orchestration" and args[j + 1] == "worker-start":
+            achados["despacho"] = True
+            if valor(args, ["--worktree"]) == "new-top-level": achados["worktree"] = "SOLTO"
         if args[j] == "worktree" and args[j + 1] in ("create", "set") and "--no-parent" in args: achados["worktree"] = "SOLTO"
         if args[j] == "terminal" and args[j + 1] == "create":
             v = valor(args, ["--command"])
@@ -507,7 +509,7 @@ else
         case "$est" in
             ERRO*) erro_interno "$est" ;;
             WORKTREE*) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
-            SOLTO*) bloqueia "Worktree solto (--no-parent) não: use --parent-worktree path:<coordenador>; se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa (skill delegacao, passo 2)." ;;
+            SOLTO*) bloqueia "Worktree solto (--no-parent, new-top-level) não: use --parent-worktree path:<coordenador> ou worker-start --worktree new-child; se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa (skill delegacao, passo 2)." ;;
             SEMTP*) bloqueia "Despacho (worker-start, orca-libera.sh --cria ou terminal create com agente) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
             SEMSKILL*) bloqueia "Antes de despachar (worker-start, orca-libera.sh --cria ou terminal create com agente), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
             ESCRITA_SEMTP*) bloqueia "Comando grava em arquivo de produção ($arqs) na sessão coordenadora no Orca, o que exige faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;
