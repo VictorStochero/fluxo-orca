@@ -4,7 +4,7 @@
 # - Num terminal do Orca com Orca no ar (sessão que não é worker): trabalho vai como worker do Orca, em worktree criado pelo Orca;
 #   Agent tool só por lista fixa; escritor nativo e edição direta (Edit/Write ou Bash que grava em produção, até 3 arquivos)
 #   só com "faixa rápida" pedida pelo dono; worker-start, orca-libera.sh --cria e terminal create com agente exigem a skill delegacao;
-#   git worktree add e -p bloqueados. Erro interno da análise bloqueia Bash/Edit (fail-closed), salvo worker.
+#   git worktree add, worktree solto (--no-parent, new-top-level) e -p bloqueados. Erro interno da análise bloqueia Bash/Edit (fail-closed), salvo worker.
 in=$(cat)
 FIM="Não reformule a chamada para escapar deste hook: faça o que a mensagem pede ou pergunte ao usuário."
 bloqueia() { echo "$1 $FIM" >&2; exit 2; }
@@ -340,7 +340,10 @@ def segmento(seg, cwd, achados, prof):
     # Só o nível de cima: dentro de bash -c, eval ou $( ) o texto ainda pode mudar antes de chegar ao orca.
     if "orchestration" in args and not prof: achados["orca"].append((args, cwd))
     for j in range(len(args) - 1):
-        if args[j] == "orchestration" and args[j + 1] == "worker-start": achados["despacho"] = True
+        if args[j] == "orchestration" and args[j + 1] == "worker-start":
+            achados["despacho"] = True
+            if valor(args, ["--worktree"]) == "new-top-level": achados["worktree"] = "SOLTO"
+        if args[j] == "worktree" and args[j + 1] in ("create", "set") and "--no-parent" in args: achados["worktree"] = "SOLTO"
         if args[j] == "terminal" and args[j + 1] == "create":
             v = valor(args, ["--command"])
             # "claude /usage" só consulta a cota: mesma isenção do ramo do -p.
@@ -422,7 +425,7 @@ def principal():
         print("WORKER"); sys.exit(0)
     if modo == "agent":
         print("SEMTP" if text is None else ("FAIXA" if faixa_pedida(text) else "SEMFAIXA")); sys.exit(0)
-    if modo == "bash" and achados["worktree"]: print("WORKTREE"); sys.exit(0)
+    if modo == "bash" and achados["worktree"]: print("SOLTO" if achados["worktree"] == "SOLTO" else "WORKTREE"); sys.exit(0)
     if modo == "bash" and achados["despacho"]:
         if text is None: print("SEMTP"); sys.exit(0)
         if not SKILL_RE.search(text): print("SEMSKILL"); sys.exit(0)
@@ -501,11 +504,12 @@ else
         est=$(estado bash)
         arqs=${est#*	}
         case "$est" in
-            WORKTREE*|SEMTP*|SEMSKILL*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
+            WORKTREE*|SOLTO*|SEMTP*|SEMSKILL*|ESCRITA_*|EXCEDEU*|ERRO*) orca_ativo || exit 0 ;;
         esac
         case "$est" in
             ERRO*) erro_interno "$est" ;;
             WORKTREE*) bloqueia "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)." ;;
+            SOLTO*) bloqueia "Worktree solto (--no-parent, new-top-level) não: use --parent-worktree path:<coordenador> ou worker-start --worktree new-child; se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa (skill delegacao, passo 2)." ;;
             SEMTP*) bloqueia "Despacho (worker-start, orca-libera.sh --cria ou terminal create com agente) exige a skill fluxo-orca:delegacao invocada na sessão, e o transcript não está legível: invocação não comprovada. Invoque a skill delegacao." ;;
             SEMSKILL*) bloqueia "Antes de despachar (worker-start, orca-libera.sh --cria ou terminal create com agente), invoque a skill fluxo-orca:delegacao e siga o processo dela." ;;
             ESCRITA_SEMTP*) bloqueia "Comando grava em arquivo de produção ($arqs) na sessão coordenadora no Orca, o que exige faixa rápida pedida pelo dono, e o transcript não está legível: faixa rápida não comprovada. Abra um worktree pelo Orca e despache um worker (skill delegacao)." ;;

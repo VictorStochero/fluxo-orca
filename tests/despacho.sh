@@ -81,6 +81,12 @@ bash_confere LIVRE 'orca-libera.sh --cria com a skill delegacao' 'bash ~/.cache/
 bash_confere LIVRE 'texto que só cita worker-start (echo)' 'echo worker-start' "$tp2/sem.jsonl"
 bash_confere BLOQ 'git worktree add no coordenador' 'git worktree add ../wt -b fix/x' "$tp2/skill.jsonl"
 bash_confere LIVRE 'git worktree list' 'git worktree list' "$tp2/sem.jsonl"
+bash_confere BLOQ 'orca worktree create --no-parent' 'cd /x && orca worktree create --repo path:/x --name t --no-parent --json' "$tp2/skill.jsonl"
+bash_confere BLOQ 'orca worktree set --no-parent' 'orca worktree set --worktree path:/x --no-parent' "$tp2/skill.jsonl"
+bash_confere BLOQ 'worker-start --worktree new-top-level' "orca orchestration worker-start --spec 'Papel: revisor' --worktree new-top-level --name t" "$tp2/skill.jsonl"
+bash_confere LIVRE 'worker-start --worktree new-child' "orca orchestration worker-start --spec 'Papel: revisor' --worktree new-child --name t" "$tp2/skill.jsonl"
+bash_confere LIVRE 'orca worktree create com pai' 'orca worktree create --repo path:/x --name t --parent-worktree path:/x' "$tp2/sem.jsonl"
+bash_confere LIVRE 'texto que só cita --no-parent (echo)' 'echo orca worktree create --no-parent' "$tp2/sem.jsonl"
 r=LIVRE; printf '{"tool_name":"Bash","transcript_path":"%s","tool_input":{"command":"git worktree add ../wt"}}' "$tp2/sem.jsonl" | ORCA_CLI_COMMAND= TERM_PROGRAM=zed PATH="$falso:$PATH" bash "$HOOK" 2>/dev/null; [ $? = 2 ] && r=BLOQ
 [ "$r" = LIVRE ] && ok 'LIVRE: git worktree add fora do Orca' || ruim 'git worktree add barrado fora do Orca'
 
