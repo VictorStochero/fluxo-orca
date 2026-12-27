@@ -10,8 +10,9 @@ raiz=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
 grep -q '"laravel/framework"' "$raiz/composer.json" 2>/dev/null || exit 0
 [ -f "$transcricao" ] || exit 0
 faltando=""
-grep -qE '"skill"[[:space:]]*:[[:space:]]*"([^":]*:)?laravel-best-practices"' "$transcricao" \
-    || faltando="invocar o skill laravel-best-practices"
+# Vale o resultado, não a chamada: skill não instalado também deixa a chamada no histórico. Citação em saída de comando vem com aspas escapadas e não casa.
+grep -qE '"content"[[:space:]]*:[[:space:]]*"Launching skill: ([^":]*:)?laravel-best-practices"' "$transcricao" \
+    || faltando="carregar o skill laravel-best-practices (se der Unknown skill, instalar com php artisan boost:install --skills --no-interaction e invocar de novo; ler o arquivo não substitui)"
 guia=""
 for g in wiki/arquitetura docs/arquitetura doc/arquitetura wiki/architecture docs/architecture doc/architecture; do
     [ -d "$raiz/$g" ] && { guia=$g; break; }
