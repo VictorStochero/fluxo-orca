@@ -29,5 +29,5 @@ Todo teste roda por `~/.agents/bin/agent-pool test -- <comando>` (CLI do plugin 
 - **Memória que não volta** (MariaDB): RSS muito acima do `Memory_used` depois da suíte encerrada é o alocador padrão; ligar o jemalloc nos dois servidores (`ambiente-local/ferramentas/lerd.md` ou `containers.md`).
 - **`FLUSH TABLES` trava com teste rodando**: não usar com a fila ocupada. Reiniciar o servidor de teste é seguro (banco descartável), mas só com a fila vazia (`~/.agents/bin/agent-pool status`); run em andamento morre junto.
 - **Processo morto deixa bancos paralelos em estado misto**: matar os processos órfãos do worktree e dropar os `_test_N`; o primeiro run depois costuma falhar em massa — rodar de novo.
-- Suíte longa passa de 10 min e cai para background: esperar a notificação, sem polling. **Nunca `| tail`** em run que pode estourar: redirecionar para arquivo.
+- Suíte longa passa de 10 min e cai para background: esperar a notificação, sem polling. **Nunca `| tail`** em run que pode estourar: deixar a saída inteira no painel.
 - Teste que passa por coincidência não protege: **forçar a divergência** entre ids que deveriam diferir.
