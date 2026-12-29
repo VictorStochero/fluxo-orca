@@ -83,7 +83,7 @@ igual 'versão: mais nova atualiza' 2.13.0 "$(cat "$tmp/c2/x.sh")"
 # 3.0: sem fila e pool próprios. Hook de teste fora, scripts removidos sem sobra no código, instalador só apaga o que é dele.
 [ ! -e "$raiz/hooks/fila-testes.sh" ] && ok 'hook fila-testes.sh removido' || ruim 'hook fila-testes.sh ainda existe'
 case "$(cat "$raiz/hooks/hooks.json")" in *fila-testes*) ruim 'hooks.json ainda chama fila-testes.sh' ;; *) ok 'hooks.json sem fila-testes.sh' ;; esac
-sobra=$(grep -rlE 'fila-teste\.sh|gs-teste\.sh|e-teste\.sh|limites\.sh|contas\.sh|vaga-agente\.sh|painel\.sh|orca-ram\.sh' "$raiz/hooks" "$raiz/skills" "$raiz/instalar.sh" --include='*.sh' --include='*.json' --include='*.lista' 2>/dev/null)
+sobra=$(grep -rlE 'fila-teste\.sh|gs-teste\.sh|(^|[^[:alnum:]_])e-teste\.sh|limites\.sh|contas\.sh|vaga-agente\.sh|painel\.sh|orca-ram\.sh' "$raiz/hooks" "$raiz/skills" "$raiz/instalar.sh" --include='*.sh' --include='*.json' --include='*.lista' 2>/dev/null)
 igual 'nenhum script ou hook cita script removido' '' "$sobra"
 
 h="$tmp/h3"; mkdir -p "$h/.cache/medidores" "$h/.agents"

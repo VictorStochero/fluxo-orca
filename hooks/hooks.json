@@ -41,6 +41,12 @@
         ]
       },
       {
+        "matcher": "^(Bash|PowerShell|mcp__(lerd|plugin_.*lerd.*)__test)$",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/banco-de-teste.sh\"", "shell": "bash", "timeout": 10 }
+        ]
+      },
+      {
         "matcher": "Edit|Write",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guia-laravel.sh\"", "shell": "bash", "timeout": 10 }
