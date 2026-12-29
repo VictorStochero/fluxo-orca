@@ -247,7 +247,7 @@ saida=$(orca_libera --concluidos run_x)
 confere '--concluidos fecha o auditor e o terminal reaproveitado, uma vez cada' [ "$(sort "$h/fechou" | tr '\n' ' ')" = 'term_aud term_reuso ' ]
 confere '--concluidos solta a vaga de cada dispatch fechado' [ "$(grep -c -e ctx_aud -e ctx_reuso "$h/pool.log")" = 3 ]
 confere '--concluidos mantém escritor e diz por quê' disse 'term_esc.*escritor'
-confere '--concluidos mantém terminal ativo em outro run e diz por quê' disse 'term_ativo.*ativo'
+confere '--concluidos mantém terminal ativo em outro run e diz por quê' disse 'term_ativo: tem dispatch ativo'
 confere '--concluidos mantém o de outra sessão e diz por quê' disse 'term_outra.*outra sessão'
 confere '--concluidos mantém papel ilegível e diz por quê' disse 'term_ileg.*papel ilegível'
 confere '--concluidos não cita o que não passou pelo --cria' [ "$(printf '%s' "$saida" | grep -c term_solto)" = 0 ]
