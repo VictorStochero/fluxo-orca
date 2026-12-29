@@ -196,4 +196,64 @@ libera "libera mantém terminal reaproveitado por dispatch ativo" sim sim nao
 libera "libera mantém terminal não criado pelo --cria" nao nao nao
 libera "libera mantém terminal quando o worker-list é ilegível" sim ilegivel nao
 
+# orca-libera --concluidos: só fecha worker encerrado, não escritor, em terminal que esta sessão abriu pelo --cria.
+h=$(mktemp -d); mkdir -p "$h/bin" "$h/.cache/orca-terminais"
+w() { printf '{"dispatchId":"ctx_%s","taskId":"task_%s","runId":"%s","dispatchStatus":"%s","agentTerminalHandle":"term_%s"}' "$1" "$2" "$3" "$4" "$5"; }
+printf '{"ok":true,"result":{"workers":[%s,%s,%s,%s,%s],"nextCursor":"p2"}}' "$(w aud rev run_x completed aud)" "$(w esc esc run_x completed esc)" \
+    "$(w ativo rev run_x completed ativo)" "$(w outra rev run_x completed outra)" "$(w ileg nada run_x completed ileg)" > "$h/x1.json"
+# Segunda página: terminal reaproveitado (o mais novo primeiro) e um terminal que não passou pelo --cria.
+printf '{"ok":true,"result":{"workers":[%s,%s,%s]}}' "$(w reuso2 rev run_x failed reuso)" "$(w reuso1 rev run_x completed reuso)" \
+    "$(w solto rev run_x completed solto)" > "$h/x2.json"
+printf '{"ok":true,"result":{"workers":[%s]}}' "$(w fora rev run_y dispatched ativo)" > "$h/y.json"
+echo '{"ok":true,"result":{"tasks":[{"id":"task_rev","spec":"Papel: auditor"},{"id":"task_esc","spec":"Papel: escritor"}]}}' > "$h/tasks.json"
+cat > "$h/bin/orca" <<EOF
+#!/bin/bash
+[ -f "$h/quebrado" ] && case "\$*" in *"\$(cat "$h/quebrado")"*) exit 1 ;; esac
+d=\$(printf '%s' "\$*" | sed -n 's/.*--dispatch \([a-z0-9_]*\).*/\1/p'); t=\${d#ctx_}; t=\${t%[12]}
+case "\$*" in
+    *"terminal create"*) echo '{"ok":true,"result":{"terminal":{"handle":"term_novo"}}}' ;;
+    *run-list*) echo '{"ok":true,"result":{"runs":[{"id":"run_x"},{"id":"run_y"}]}}' ;;
+    *"worker-list --run run_x"*"--cursor p2"*) cat "$h/x2.json" ;;
+    *"worker-list --run run_x"*) cat "$h/x1.json" ;;
+    *"worker-list --run run_y"*) cat "$h/y.json" ;;
+    *"task-list --run run_x"*) cat "$h/tasks.json" ;;
+    *worker-release*) echo '{"ok":true,"result":{"state":"retained","reason":"external_terminal"}}' ;;
+    *worker-show*) echo "{\"ok\":true,\"result\":{\"dispatch\":{\"runId\":\"run_x\"},\"worker\":{\"agentTerminalHandle\": \"term_\$t\"}}}" ;;
+    *"terminal close"*) echo "\$4" >> "$h/fechou"; echo '{"ok":true}' ;;
+esac
+EOF
+mkdir -p "$h/.agents/bin"
+printf '#!/bin/bash\necho "$*" >> "%s/pool.log"\n' "$h" > "$h/.agents/bin/agent-pool"
+chmod +x "$h/bin/orca" "$h/.agents/bin/agent-pool"
+command -v cygpath >/dev/null 2>&1 && printf '@"%s" "%s" %%*\r\n' "$(cygpath -w "$(command -v bash)")" "$(cygpath -m "$h/bin/orca")" > "$h/bin/orca.cmd"
+orca_libera() { HOME="$h" PATH="$h/bin:$PATH" ORCA_CLI_COMMAND='' ORCA_TERMINAL_HANDLE=term_eu bash "$raiz/skills/delegacao/orca-libera.sh" "$@" 2>&1; }
+confere() { # nome condição…
+    local nome=$1; shift
+    if "$@"; then echo "ok   $nome"; else echo "FALHA $nome"; printf '%s\n' "$saida" | sed 's/^/     /'; falhas=$((falhas + 1)); fi
+}
+disse() { printf '%s' "$saida" | grep -q "$1"; }
+saida=$(orca_libera --cria --worktree x)
+confere '--cria grava quem abriu' [ "$(cat "$h/.cache/orca-terminais/term_novo" 2>/dev/null)" = term_eu ]
+for t in aud esc ativo ileg reuso; do echo term_eu > "$h/.cache/orca-terminais/term_$t"; done
+echo term_alheio > "$h/.cache/orca-terminais/term_outra"
+for falha_em in run-list 'worker-list --run run_y' task-list; do
+    echo "$falha_em" > "$h/quebrado"
+    saida=$(orca_libera --concluidos run_x)
+    confere "--concluidos: sem ler $falha_em, nada fecha" [ ! -e "$h/fechou" ]
+    confere "--concluidos: sem ler $falha_em, diz por quê" disse 'nada fechado'
+done
+rm -f "$h/quebrado"
+saida=$(orca_libera --concluidos run_x)
+confere '--concluidos fecha o auditor e o terminal reaproveitado, uma vez cada' [ "$(sort "$h/fechou" | tr '\n' ' ')" = 'term_aud term_reuso ' ]
+confere '--concluidos solta a vaga de cada dispatch fechado' [ "$(grep -c -e ctx_aud -e ctx_reuso "$h/pool.log")" = 3 ]
+confere '--concluidos mantém escritor e diz por quê' disse 'term_esc.*escritor'
+confere '--concluidos mantém terminal ativo em outro run e diz por quê' disse 'term_ativo.*ativo'
+confere '--concluidos mantém o de outra sessão e diz por quê' disse 'term_outra.*outra sessão'
+confere '--concluidos mantém papel ilegível e diz por quê' disse 'term_ileg.*papel ilegível'
+confere '--concluidos não cita o que não passou pelo --cria' [ "$(printf '%s' "$saida" | grep -c term_solto)" = 0 ]
+confere '--concluidos não diz "retido" para o que acabou de fechar' [ "$(printf '%s' "$saida" | grep -c retido)" = 0 ]
+saida=$(orca_libera --concluidos); rc=$?
+confere '--concluidos sem run mostra o uso' [ "$rc" = 2 ]
+rm -rf "$h"
+
 [ $falhas = 0 ] && echo "TUDO OK" || { echo "$falhas falha(s)"; exit 1; }
