@@ -188,6 +188,11 @@ else
                 else
                     criar_banco "${banco}_test"
                 fi
+                # Só o servidor conta (motor, host, porta): outro usuário não separa.
+                servidor_de() { db_info "$1"; local h="$DB_H"; case "$h" in localhost|::1|0.0.0.0) h=127.0.0.1 ;; esac; printf '%s|%s|%s' "$DB_MOTOR" "$h" "${DB_P}"; }
+                if [ "$(servidor_de "$raiz/${testes[0]}")" = "$(servidor_de "$raiz/.env")" ]; then
+                    echo "AVISO: o banco de teste fica no mesmo servidor do .env; configure um servidor de teste separado (skill ambiente-local)." >&2
+                fi
             fi
         else
             echo "Banco não identificado no .env (MySQL/MariaDB/Postgres): criar à mão se o projeto usar." >&2
