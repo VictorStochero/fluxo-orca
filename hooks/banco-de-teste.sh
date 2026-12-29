@@ -1,6 +1,6 @@
 #!/bin/bash
 # PreToolUse (Bash|PowerShell e a tool test do Lerd): barra teste no servidor do .env quando o checkout principal tem um
-# servidor de testes separado. Na dúvida, passa. Limite: só as formas comuns; cd, variável, bash -c e phpunit.xml ficam fora.
+# servidor de testes separado. Na dúvida, passa. Limite: só as formas comuns; cd, heredoc, variável, bash -c e phpunit.xml ficam fora.
 in=$(cat)
 campo() { printf '%s' "$in" | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\"" | head -1 | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//; s/"$//; s#\\\\#/#g'; }
 case $(campo tool_name) in
@@ -9,6 +9,8 @@ case $(campo tool_name) in
         cmd=$(campo command | sed -E "s/\\\\\"([^\\\\]|\\\\[^\"])*\\\\\"/_/g; s/'[^']*'/_/g")
         inicio='(^|;|&&|\|\|) *'
         printf '%s' "$cmd" | grep -qE "${inicio}(cd|pushd) " && exit 0
+        # Heredoc é texto; listar e pedir informação não rodam teste.
+        printf '%s' "$cmd" | grep -qE '<<|(^| )--(list-tests|help|version)($|[ ;&|)<>]|\\)' && exit 0
         php='(php[0-9.]* )?(\./)?(vendor/bin/(pest|phpunit|paratest)|artisan (test|migrate(:fresh|:refresh|:rollback|:reset)?( [^;&|]*)? --env[= ]testing))'
         outros='composer (run )?test|(lerd|(\./)?(vendor/bin/)?sail) (artisan )?(test|pest)'
         printf '%s' "$cmd" | grep -qE "${inicio}([^ ]*agent-pool test -- )?($php|$outros)(\$|[ ;&|)<>]|\\\\)" || exit 0 ;;

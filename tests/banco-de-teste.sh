@@ -78,6 +78,10 @@ confere LIVRE 'git commit -m "roda php artisan test"'
 confere LIVRE 'git commit -m "ajuste; php artisan test passa"'
 confere LIVRE "git commit -m 'antes && vendor/bin/pest'"
 confere LIVRE $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nphp artisan test\nEOF\n)"' 'heredoc de commit que cita o teste'
+confere LIVRE $'cat > spec.md <<\'EOF\'\nRode: cd app && php artisan test --compact tests/a\nEOF' 'heredoc de spec que cita o teste'
+confere LIVRE 'php artisan test --list-tests'
+confere LIVRE 'php artisan test --help'
+confere LIVRE 'vendor/bin/pest --version'
 confere LIVRE 'cd ../outro && php artisan test' 'cd no comando: não se sabe a pasta'
 lerd LIVRE '' 'ferramenta test do Lerd sem path, no checkout principal'
 

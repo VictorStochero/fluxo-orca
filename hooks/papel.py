@@ -36,7 +36,10 @@ def _tem_plano(spec, cwd):
     # No spec cru, porque o caminho tem caixa e acento. Depois do caminho pode vir texto.
     for v in re.findall(r"^[ \t>#*_-]*plano[ \t]+aprovado[*_]*[ \t]*:[*_ \t]*(\S.*?)[ \t\r]*$", spec, re.I | re.M):
         for p in (v, v.split()[0]):
-            if os.path.isfile(os.path.join(cwd, os.path.expanduser(p.rstrip(".,;").strip("`\"'*_")))):
+            p = p.rstrip(".,;").strip("`\"'*_")
+            if os.name == "nt":
+                p = re.sub(r"^/([a-zA-Z])/", r"\1:/", p)  # o Git Bash escreve c:/ como /c/
+            if os.path.isfile(os.path.join(cwd, os.path.expanduser(p))):
                 return True
     return False
 

@@ -105,6 +105,10 @@ confere BLOQ 'Plano aprovado com arquivo inexistente' "$ws --spec '$(plano "Plan
 confere BLOQ 'Plano aprovado só citado em frase' "$ws --spec '$(plano "siga o plano aprovado: $tmp/plano.md")'" '' 'Plano aprovado'
 confere LIVRE 'caminho relativo, com crases e texto depois' "$ws --spec '$(plano 'Plano aprovado: `plano.md` (só a Parte 2)')'"
 confere LIVRE 'caminho com ~ e texto depois' "$ws --spec '$(plano 'Plano aprovado: ~/plano.md (só a Parte 2)')'"
+if command -v cygpath >/dev/null 2>&1; then
+    m=$(cygpath -m "$tmp/plano.md")
+    confere LIVRE 'Windows: caminho do Git Bash (/c/...)' "$ws --spec '$(plano "Plano aprovado: /${m%%:*}${m#*:}")'"
+fi
 rm -rf "$tmp/.cache/fluxo-orca-travas"
 for n in 1 2; do MANTEM=1 confere BLOQ "sem o plano: tentativa $n" "$ws --spec '$(plano x)'"; done
 MANTEM=1 confere LIVRE 'sem o plano: terceira passa' "$ws --spec '$(plano x)'"
