@@ -133,6 +133,37 @@ for t in compacta resumo citacao; do
     contem "codex: ssh em worker compactado devolve deny ($t)" '"permissionDecision":"deny"' "$saida"
 done
 
+# --- worktree solto: mesma regra do despacho-orca.sh ---
+roda_cmd() { # transcript comando [TERM_PROGRAM]
+    py -c 'import json,sys; print(json.dumps({"transcript_path":sys.argv[1],"tool_name":"exec_command","tool_input":{"cmd":sys.argv[2]}}))' "$1" "$2" \
+        | ORCA_TERMINAL_HANDLE='' ORCA_CLI_COMMAND='' TERM_PROGRAM="${3-Orca}" PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" codex
+}
+for c in 'git worktree add ../x' 'git -C /r worktree add ../x' 'orca worktree create --name x --no-parent' \
+    'orca-ide worktree set --worktree path:/x --no-parent' 'cd /r && orca worktree create --name x --no-parent --json' \
+    'orca orchestration worker-start --spec x --worktree new-top-level' 'orca orchestration worker-start --worktree=new-top-level' \
+    "bash -c 'git worktree add ../x'"; do
+    contem "worktree solto barra: $c" '"permissionDecision":"deny"' "$(roda_cmd "$tp_humano" "$c")"
+done
+for c in 'orca worktree create --name x --parent-worktree path:/r' 'orca orchestration worker-start --worktree new-child' \
+    'git worktree list' 'echo orca worktree create --no-parent' "git commit -m 'sem git worktree add'" 'grep -r -- --no-parent .'; do
+    igual "worktree com pai ou só citado passa: $c" '' "$(roda_cmd "$tp_humano" "$c")"
+done
+igual 'worktree solto: fora do Orca passa' '' "$(roda_cmd "$tp_humano" 'git worktree add ../x' zed)"
+igual 'worktree solto: worker passa, como no despacho' '' "$(roda_cmd "$tp_worker" 'git worktree add ../x')"
+
+# --- apply_patch do Codex: o patch também vem em tool_input.command e é edição, não comando ---
+patch_codex() { # cabeçalho-e-corpo campo
+    py -c 'import json,sys; t,cwd,p,campo=sys.argv[1:]; print(json.dumps({"transcript_path":t,"cwd":cwd,"tool_name":"apply_patch","tool_input":{campo:"*** Begin Patch\n"+p+"\n*** End Patch\n"}}))' "$tp_humano" "$repo_faixa" "$1" "$2" \
+        | ORCA_TERMINAL_HANDLE='' ORCA_CLI_COMMAND='' TERM_PROGRAM=Orca PATH="$tmp/orca-bin:$PATH" bash "$HOME/.cache/guarda-externos.sh" codex
+}
+for campo in command input patch; do
+    contem "apply_patch: arquivo protegido barra (campo $campo)" 'arquivo protegido' "$(patch_codex "*** Update File: $HOME/.claude/settings.json" "$campo")"
+done
+contem 'apply_patch: 4º arquivo de produção barra' 'faixa rápida' "$(patch_codex $'*** Add File: src/d.js\n+1' command)"
+for linha in ' git worktree add x' ' ssh host' ' sed -i s/a/b/ x'; do
+    igual "apply_patch: linha de contexto não é comando:$linha" '' "$(patch_codex $'*** Update File: notas.md\n@@\n'"$linha"$'\n+y' command)"
+done
+
 # --- plugin do opencode: mesmo guarda, via tool.execute.before ---
 if command -v node >/dev/null 2>&1; then
     cp "$raiz/extras/opencode-guarda.js" "$tmp/guarda.mjs"
