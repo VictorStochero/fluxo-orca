@@ -27,9 +27,9 @@ why?
   They'll tell you what to change.
 - **Something non-trivial is missing.** Start the conversation.
 
-**The plan comes first.** However small, and even if they opted out of the
-questions, nothing is built before your human partner approves its plan
-(global rules, "Plano antes de qualquer implementação").
+**The plan comes first.** Nothing is built, however small, before your human
+partner approves its plan (global rules, "Plano antes de qualquer implementação"):
+the spike and opt-out cases below skip these steps, not that approval.
 
 Before you start implementing, you must, in order:
 

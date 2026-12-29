@@ -206,14 +206,14 @@ As regras `ask` do Claude Code (fase 4, `settings.json`) são a primeira barreir
 |---|---|---|
 | `protege-config` | alterar as configs protegidas e `agent-pool config set`; ação remota (`ssh`, `scp`, `rsync`, `sftp`, `forge`, API do Forge, `git push`, escrita em `gh pr`) pede ok, e em worker é negada | comando em variável ou embrulhado pode passar |
 | `bloqueia-bulk` | `replace_all` e `sed -i`/`perl -i` | outro jeito de reescrever em lote passa |
-| `despacho-orca` | na sessão coordenadora no Orca: `git worktree add`, worktree solto, subagente de trabalho, `-p`, despacho sem a skill `delegacao`, edição de produção sem faixa rápida | só em terminal do Orca com o Orca no ar; gravação por script passa |
+| `despacho-orca` | na sessão coordenadora no Orca: `git worktree add`, worktree solto, subagente de trabalho, `-p`, Fable, despacho sem a skill `delegacao`, edição de produção sem faixa rápida | só em terminal do Orca com o Orca no ar; gravação por script passa |
 | `exige-transacao` | SQL de alteração por `ssh`/`forge` fora de transação ou sem ensaio, DDL avulso e SQL vindo de arquivo | só com `mysql`, `mariadb`, `psql` ou `sqlite3` no comando |
 | `guia-laravel` | editar `.php` de Laravel sem o skill e sem o guia lido | só `Edit`/`Write`; sem histórico legível, passa |
 | Spec e entrega (`papel.py`) | `worker-start` sem `Papel:` e, no escritor, sem as três seções ou sem `Plano aprovado:` de arquivo que exista; `worker_done` de escritor sem `Evidência` | só lê texto literal ou arquivo gravado; passa na 3ª tentativa; não confere o clique do dono |
 | `fim-worker` | worker que encerra o turno sem `worker_done` | cobra uma vez |
 | `pergunta-interativa` | resposta final com `?` fora de código, citação, tabela, título e link: volta uma vez | pergunta sem `?` passa; retórica também volta; sem Python, passa |
 | `banco-de-teste` | teste (ou migração de teste) quando o `.env.testing` usa o mesmo servidor, host e porta, do `.env` e o checkout principal tem `.env.testing` com outro; a mensagem diz o endereço. Terminal e ferramenta de teste do Lerd | falta arquivo, valor ou certeza: passa; forma incomum de chamar o teste passa |
-| `guarda-externos` | nos outros agentes: Fable, configs protegidas, bulk replace, SQL remoto, ação remota, `-p`, faixa rápida, worktree solto e guia Laravel; o `apply_patch` do Codex conta como edição | despacho filtrado por palavras; agente sem hook não tem trava; o campo do patch no Codex não foi capturado de uma sessão real |
+| `guarda-externos` | nos outros agentes: Fable, configs protegidas, bulk replace, SQL remoto, ação remota, `-p`, faixa rápida, `git worktree add` e worktree solto (com o Orca no ar), guia Laravel; o `apply_patch` do Codex conta como edição | despacho filtrado por palavras; agente sem hook não tem trava; o campo do patch no Codex não foi capturado de uma sessão real |
 
 ## Coordenar sem Claude Code
 O plugin só roda no Claude Code; quem coordena com outro agente (Codex, Gemini, Kimi, opencode, ZCode…) usa o `instalar.sh` da raiz do repo. É o mesmo fluxo (worktree por tarefa, workers do Orca, fila de testes, pool de contas), com menos guarda-corpos automáticos.
