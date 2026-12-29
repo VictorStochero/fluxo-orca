@@ -76,7 +76,7 @@ Detalhes e armadilhas de cada ferramenta: `skills/ambiente-local/ferramentas/*.m
 
 ## Fase 4 — Claude Code: plugins, skills e settings
 ```bash
-orca skills install                     # orca-cli, orchestration, computer-use
+orca skills install                     # orca-cli, orchestration, orca-computer-use
 
 claude plugin marketplace add VictorStochero/claude-plugins
 claude plugin install fluxo-orca@stochero
@@ -199,6 +199,22 @@ Reabrir o Claude Code e conferir, relatando cada item (ok / pendente + motivo):
 10. Agentes externos instalados (fase 4b): cada um responde em pt-BR (regras carregadas), lista as skills de `~/.agents/skills` (agy: `~/.gemini/config/skills`), incluindo `auditar`, as `ponytail*` e `laravel-worktree` dos plugins da lista, e tem o `ssh -V` bloqueado pelo hook; `agent-pool status` mostra `codex` e/ou `team` quando existirem.
 11. (Opcional, com o "sim" do usuário) criar um worktree de teste pelo Orca num projeto, conferir URL/banco/`.env` e arquivá-lo.
 
+## O que cada trava cobre
+As regras `ask` do Claude Code (fase 4, `settings.json`) são a primeira barreira das ações remotas; os hooks completam. Nenhum é barreira contra quem quer burlar: comando escrito de forma incomum pode passar. O que reprova uma trava na auditoria está na skill `delegacao`, passo 5.
+
+| Trava | Cobre | Limite |
+|---|---|---|
+| `protege-config` | alterar as configs protegidas e `agent-pool config set`; ação remota (`ssh`, `scp`, `rsync`, `sftp`, `forge`, API do Forge, `git push`, escrita em `gh pr`) pede ok, e em worker é negada | comando em variável ou embrulhado pode passar |
+| `bloqueia-bulk` | `replace_all` e `sed -i`/`perl -i` | outro jeito de reescrever em lote passa |
+| `despacho-orca` | na sessão coordenadora no Orca: `git worktree add`, worktree solto, subagente de trabalho, `-p`, Fable, despacho sem a skill `delegacao`, edição de produção sem faixa rápida | só em terminal do Orca com o Orca no ar; gravação por script passa |
+| `exige-transacao` | SQL de alteração por `ssh`/`forge` fora de transação ou sem ensaio, DDL avulso e SQL vindo de arquivo | só com `mysql`, `mariadb`, `psql` ou `sqlite3` no comando |
+| `guia-laravel` | editar `.php` de Laravel sem o skill e sem o guia lido | só `Edit`/`Write`; sem histórico legível, passa |
+| Spec e entrega (`papel.py`) | `worker-start` sem `Papel:` e, no escritor, sem as três seções ou sem `Plano aprovado:` de arquivo que exista; `worker_done` de escritor sem `Evidência` | só lê texto literal ou arquivo gravado; passa na 3ª tentativa; não confere o clique do dono |
+| `fim-worker` | worker que encerra o turno sem `worker_done` | cobra uma vez |
+| `pergunta-interativa` | resposta final com `?` fora de código, citação, tabela, título e link: volta uma vez | pergunta sem `?` passa; retórica também volta; sem Python, passa |
+| `banco-de-teste` | teste (ou migração de teste) quando o `.env.testing` usa o mesmo servidor, host e porta, do `.env` e o checkout principal tem `.env.testing` com outro; a mensagem diz o endereço. Terminal e ferramenta de teste do Lerd | falta arquivo, valor ou certeza: passa; forma incomum de chamar o teste passa |
+| `guarda-externos` | nos outros agentes: Fable, configs protegidas, bulk replace, SQL remoto, ação remota, `-p`, faixa rápida, `git worktree add` e worktree solto (com o Orca no ar), guia Laravel; o `apply_patch` do Codex conta como edição | despacho filtrado por palavras; agente sem hook não tem trava; o campo do patch no Codex não foi capturado de uma sessão real |
+
 ## Coordenar sem Claude Code
 O plugin só roda no Claude Code; quem coordena com outro agente (Codex, Gemini, Kimi, opencode, ZCode…) usa o `instalar.sh` da raiz do repo. É o mesmo fluxo (worktree por tarefa, workers do Orca, fila de testes, pool de contas), com menos guarda-corpos automáticos.
 1. Pré-requisitos das fases 2 e 3 (git, gh, Orca com o CLI `orca`, Node/PHP/Python da stack) e o agente instalado e logado.
@@ -207,4 +223,4 @@ O plugin só roda no Claude Code; quem coordena com outro agente (Codex, Gemini,
 4. Pool de contas (fase 4b, passo 5) pelo `agent-pool` — o CLI não depende do Claude Code. Perfil da máquina e boards (fase 5): os mesmos arquivos `~/.claude/ambiente.md` e `~/.claude/boards.md`.
 5. Conferir: o agente responde em pt-BR, cita as regras do fluxo e lê um `SKILL.md` sob demanda; `agent-pool doctor` e `agent-pool status` respondem.
 
-**Limitações**: os hooks do plugin (`bloqueia-bulk`, `despacho-orca`, `guia-laravel`, `exige-transacao`) não existem fora do Claude Code — viram regra escrita, que o agente cumpre por conta própria (sem hook que a imponha; a imposição da fila é do agent-pool, nos agentes que ele suporta); o `AskUserQuestion` e o `Agent tool` têm equivalente genérico descrito em `AGENTS.global.md`. A trava de comando remoto e o fim-worker só valem onde o agente tem hook antes de comando/fim de turno e a prova de despacho (fase 4b, passo 7) foi feita — nenhum dos agentes novos foi provado ainda. Agente sem hook coordena, mas não deve receber `papeis` de trabalho.
+**Limitações**: os hooks do plugin (`bloqueia-bulk`, `despacho-orca`, `guia-laravel`, `exige-transacao`, `pergunta-interativa`, `banco-de-teste`) não existem fora do Claude Code — o que a `guarda-externos` não leva vira regra escrita, que o agente cumpre por conta própria (sem hook que a imponha; a imposição da fila é do agent-pool, nos agentes que ele suporta); o `AskUserQuestion` e o `Agent tool` têm equivalente genérico descrito em `AGENTS.global.md`. A trava de comando remoto e o fim-worker só valem onde o agente tem hook antes de comando/fim de turno e a prova de despacho (fase 4b, passo 7) foi feita — nenhum dos agentes novos foi provado ainda. Agente sem hook coordena, mas não deve receber `papeis` de trabalho.

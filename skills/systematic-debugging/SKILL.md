@@ -167,7 +167,7 @@ You MUST complete each phase before proceeding to the next.
 
 ### Phase 4: Implementation
 
-**Fix the root cause, not the symptom:**
+**Fix the root cause, not the symptom,** in a plan your human partner approves before any edit:
 
 1. **Create Failing Test Case**
    - Simplest possible reproduction
