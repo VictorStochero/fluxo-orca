@@ -1,7 +1,7 @@
 #!/bin/bash
 # PreToolUse universal dos CLIs externos (agy, codex, gemini, kimi, zcode, opencode):
 # Aplica paridade com os hooks do Claude Code: Fable, anti-bypass, bulk replace, SQL remoto em transação,
-# despacho/faixa rápida no Orca, guia Laravel e controle de ações remotas (force_ask/ask em sessão humana; deny em worker).
+# despacho/faixa rápida no Orca, worktree solto, guia Laravel e controle de ações remotas (force_ask/ask em sessão humana; deny em worker).
 # Uso: guarda-externos.sh [exit2|agy|codex|gemini]
 formato=${1:-exit2}
 in=$(cat)
@@ -270,8 +270,10 @@ if re.fullmatch(r"Edit|Write|NotebookEdit|write_file|edit_file|replace", tool_na
         v = tool_input.get(k)
         if isinstance(v, str) and v:
             edited.append(v)
-if re.fullmatch(r"(?:functions\.)?apply_patch", tool_name, re.I):
-    patch = tool_input.get("input") or tool_input.get("patch") or data.get("input")
+apply_patch = bool(re.fullmatch(r"(?:functions\.)?apply_patch", tool_name, re.I))
+if apply_patch:
+    # O patch pode vir em qualquer um destes campos; nenhum deles é comando de shell.
+    patch = tool_input.get("input") or tool_input.get("patch") or tool_input.get("command") or data.get("input")
     if isinstance(patch, str):
         for m in re.finditer(r"^\*\*\* (?:Update File|Add File|Delete File|Move to):\s*(.+)$", patch, re.M):
             edited.append(m.group(1).strip())
@@ -372,7 +374,7 @@ if tp_exists:
 raw_cmd = None
 if tc_name == "run_command":
     raw_cmd = tc_args.get("CommandLine")
-elif not edited:
+elif not edited and not apply_patch:
     raw_cmd = (
         tool_input.get("command")
         if "command" in tool_input
@@ -586,6 +588,30 @@ def check_sql_remoto(seg):
         pass
     return None
 
+def sub_git(toks):
+    # Argumentos do git a partir do subcomando, sem as opções globais.
+    i = 1
+    while i < len(toks):
+        if toks[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            i += 2
+        elif toks[i].startswith("-"):
+            i += 1
+        else:
+            return toks[i:]
+    return []
+
+def worktree_solto(toks, exe):
+    # Mesma regra e mensagens do despacho-orca.sh.
+    if exe in ("echo", "printf"):
+        return None
+    if exe == "git" and sub_git(toks)[:2] == ["worktree", "add"]:
+        return "Worktree nasce pelo Orca, não por git worktree add: orca worktree create --parent-worktree path:<coordenador> ou worker-start --worktree new-child (skill delegacao, passo 2)."
+    pares = [toks[i:i + 2] for i in range(len(toks))]
+    topo = "--worktree=new-top-level" in toks or ["--worktree", "new-top-level"] in pares
+    if (["orchestration", "worker-start"] in pares and topo) or ("--no-parent" in toks and (["worktree", "create"] in pares or ["worktree", "set"] in pares)):
+        return "Worktree solto (--no-parent, new-top-level) não: use --parent-worktree path:<coordenador> ou worker-start --worktree new-child; se a sessão está em outro repositório, o pai é o checkout principal do repo da tarefa (skill delegacao, passo 2)."
+    return None
+
 def is_remote_action(seg, toks, exe):
     if exe in ("ssh", "scp", "rsync", "sftp", "forge") or exe.startswith("forge-"):
         return True
@@ -594,14 +620,7 @@ def is_remote_action(seg, toks, exe):
     if "forge.laravel.com/api" in seg.lower():
         return True
     if exe == "git":
-        i = 1
-        while i < len(toks):
-            a = toks[i]
-            if a in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
-                i += 2; continue
-            if a.startswith("-"):
-                i += 1; continue
-            return a == "push"
+        return sub_git(toks)[:1] == ["push"]
     if exe == "gh":
         args = [a for a in toks[1:] if not a.startswith("-")]
         return len(args) >= 2 and args[0] == "pr" and args[1] in ("create", "edit", "merge", "close", "comment", "review")
@@ -626,6 +645,9 @@ def inspect(text, topo=False):
             out("DENY", f"Alteração bloqueada em arquivo protegido ({seg}): permissões, hooks e configuração do agent-pool só podem ser alterados pelo usuário.")
         if SEARCH_CMDS.match(exe):
             continue
+        solto = worktree_solto(toks, exe)
+        if solto and not confirmado_worker and orca_no_ar():
+            out("DENY", solto)
         if exe in ("claude", "claude-team", "agy") and re.search(r"(?:^|\s)(?:-p|--print|--prompt)(?:\s|$)", seg) and "/usage" not in seg:
             if orca_no_ar():
                 out("DENY", "Despacho por -p bloqueado: use worker do Orca (skill orchestration), com o papel que o painel Agent Pool der à conta.")

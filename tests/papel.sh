@@ -9,11 +9,12 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 unset ORCA_TERMINAL_HANDLE ORCA_CLI_COMMAND
 
 sec=$'## Comportamento final\nx\n## Fora do escopo\ny\n## Casos\n- a → b\n'
-bom=$'Papel: escritor\n'"$sec"
+printf '# Plano\n' > "$tmp/plano.md"
+bom=$'Papel: escritor\n'"Plano aprovado: $tmp/plano.md"$'\n'"$sec"
 printf '%s' "$bom" > "$tmp/bom.md"
 printf 'faça X\n' > "$tmp/sem.md"
 printf 'Papel: revisor\nolhe o diff\n' > "$tmp/rev.md"
-printf 'Papel: escritor\r\nComportamento final:\r\nFora do escopo:\r\nCasos:\r\n' > "$tmp/crlf.md"
+printf 'Papel: escritor\r\nPlano aprovado: %s\r\nComportamento final:\r\nFora do escopo:\r\nCasos:\r\n' "$tmp/plano.md" > "$tmp/crlf.md"
 printf 'resumo\n\n## Evidência\n- caso → teste\n' > "$tmp/com.md"
 printf 'resumo sem a seção\n' > "$tmp/nada.md"
 printf 'faça Y\n' > "$tmp/outro.md"
@@ -83,6 +84,7 @@ for p in revisor auditor verificador segunda-opiniao 'segunda opinião' consulta
     confere LIVRE "Papel $p sem seções" "$ws --spec 'Papel: $p'"
 done
 confere LIVRE 'títulos sem #, caixa livre e negrito' "$ws --spec '**PAPEL:** Escritor
+**Plano aprovado:** $tmp/plano.md
 **Comportamento Final**
 FORA DO ESCOPO: nada
 1. Casos (matriz):'"
@@ -95,6 +97,21 @@ confere BLOQ 'crase entre aspas simples é texto' "$ws --spec 'rode `npm test`'"
 confere BLOQ '--spec-file relativo' "$ws --spec-file sem.md"
 confere BLOQ '--spec-file absoluto depois de cd' "cd /tmp && $ws --spec-file $tmp/sem.md"
 confere BLOQ '--spec-file com ~' "$ws --spec-file ~/sem.md"
+
+echo "== escritor exige o arquivo do plano aprovado"
+plano() { printf '%s\n%s' 'Papel: escritor' "$1"$'\n'"$sec"; }
+confere BLOQ 'escritor sem a linha Plano aprovado' "$ws --spec '$(plano x)'" '' 'Plano aprovado'
+confere BLOQ 'Plano aprovado com arquivo inexistente' "$ws --spec '$(plano "Plano aprovado: $tmp/nao-existe.md")'" '' 'Plano aprovado'
+confere BLOQ 'Plano aprovado só citado em frase' "$ws --spec '$(plano "siga o plano aprovado: $tmp/plano.md")'" '' 'Plano aprovado'
+confere LIVRE 'caminho relativo, com crases e texto depois' "$ws --spec '$(plano 'Plano aprovado: `plano.md` (só a Parte 2)')'"
+confere LIVRE 'caminho com ~ e texto depois' "$ws --spec '$(plano 'Plano aprovado: ~/plano.md (só a Parte 2)')'"
+if command -v cygpath >/dev/null 2>&1; then
+    m=$(cygpath -m "$tmp/plano.md")
+    confere LIVRE 'Windows: caminho do Git Bash (/c/...)' "$ws --spec '$(plano "Plano aprovado: /${m%%:*}${m#*:}")'"
+fi
+rm -rf "$tmp/.cache/fluxo-orca-travas"
+for n in 1 2; do MANTEM=1 confere BLOQ "sem o plano: tentativa $n" "$ws --spec '$(plano x)'"; done
+MANTEM=1 confere LIVRE 'sem o plano: terceira passa' "$ws --spec '$(plano x)'"
 
 echo "== o que não dá para ler com certeza passa"
 confere LIVRE '$(...) no meio' "$ws --spec \"Papel: escritor

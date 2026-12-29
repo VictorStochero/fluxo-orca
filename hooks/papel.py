@@ -32,6 +32,18 @@ def _papel(spec):
     return v and v.group(0)
 
 
+def _tem_plano(spec, cwd):
+    # No spec cru, porque o caminho tem caixa e acento. Depois do caminho pode vir texto.
+    for v in re.findall(r"^[ \t>#*_-]*plano[ \t]+aprovado[*_]*[ \t]*:[*_ \t]*(\S.*?)[ \t\r]*$", spec, re.I | re.M):
+        for p in (v, v.split()[0]):
+            p = p.rstrip(".,;").strip("`\"'*_")
+            if os.name == "nt":
+                p = re.sub(r"^/([a-zA-Z])/", r"\1:/", p)  # o Git Bash escreve c:/ como /c/
+            if os.path.isfile(os.path.join(cwd, os.path.expanduser(p))):
+                return True
+    return False
+
+
 def _valor(args, nome):
     for k, a in enumerate(args):
         if a == nome and k + 1 < len(args):
@@ -174,11 +186,15 @@ def falta_no_spec(args, cwd, bruto):
         if not papel:
             falta = 'a linha "Papel: ..."'
         elif papel == "escritor":
-            falta = ", ".join(f'a seção "{s}"' for s in SECOES if not _tem(_norm(spec), s.lower()))
+            faltas = [f'a seção "{s}"' for s in SECOES if not _tem(_norm(spec), s.lower())]
+            if not _tem_plano(spec, cwd):
+                faltas.append('a linha "Plano aprovado: <arquivo>" com um arquivo que exista')
+            falta = ", ".join(faltas)
         if not falta:
             return None
         msg = (f'Spec do worker-start sem {falta}. Todo spec leva a linha "Papel: {PAPEIS}" (um valor); '
-               'com Papel escritor, leva também as seções "Comportamento final", "Fora do escopo" e "Casos" (título com ou sem #).')
+               'com Papel escritor, leva também as seções "Comportamento final", "Fora do escopo" e "Casos" (título com ou sem #) '
+               'e a linha "Plano aprovado: <arquivo>".')
         if por_task:
             msg += " O Orca não edita o spec de uma task: recrie com task-create (ou use --spec-file) e despache a nova."
         return _barra(_despacho(args, cwd), msg)

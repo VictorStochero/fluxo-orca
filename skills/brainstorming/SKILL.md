@@ -27,6 +27,10 @@ why?
   They'll tell you what to change.
 - **Something non-trivial is missing.** Start the conversation.
 
+**The plan comes first.** Nothing is built, however small, before your human
+partner approves its plan (global rules, "Plano antes de qualquer implementação"):
+the spike and opt-out cases below skip these steps, not that approval.
+
 Before you start implementing, you must, in order:
 
 1. Lay out the approaches in a message of their own, and have your
