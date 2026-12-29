@@ -21,11 +21,12 @@ Todo teste roda por `~/.agents/bin/agent-pool test -- <comando>` (CLI do plugin 
 - Modos (`fila.modo`): `banco` (padrão, uma fila por recurso disputado), `global` (uma para a máquina) e `projeto` (uma por projeto, compartilhada pelos worktrees). O teto da máquina vale nos três.
 
 ## Regras
-- Subagente de etapa roda só o teste novo e até 5 arquivos editados, um por chamada; pasta e suíte uma vez na integração.
+- **Ordem: execução → testes localizados → auditoria (ou revisor) → suíte completa uma vez.** Escritor, correção, conferência e auditoria rodam só o teste novo, os tocados e os que exercitam os arquivos alterados, um por chamada. A suíte completa é da sessão principal, no commit aprovado, antes do push; falhou por causa da branch, volta para a execução e a próxima auditoria olha só o delta. Só define quando os testes rodam: as demais etapas do fluxo continuam valendo.
 - **Duas execuções no mesmo worktree corrompem uma à outra** (`Duplicate entry '1'`, `Table 'users' already exists`, `Unknown column`, deadlock em `alter table`). Banco próprio por trilha: `DB_DATABASE=<banco>_sN ~/.agents/bin/agent-pool test -- …`.
 - **Falha que surge com a máquina carregada: re-rodar o arquivo isolado antes de investigar.**
 - **Servidor de teste**: no modo `banco`, a fila da suíte é a da **porta do `DB_PORT` do `.env.testing`** (padrão de dois servidores: dev em 3306, teste em 3307; skill `ambiente-local`). A fila do 3307 é independente da do 3306 e o drop dos `_test_N` (com `fila.limpar_bancos=sim`) acontece nele.
 - **Memória do servidor de teste**: pesa o número de **tabelas abertas** (~1,6 MB cada, com triggers compilados) = processos paralelos × tabelas por banco; `table_open_cache` alto com schema grande passou de 16–30 GB e travou a máquina. Sintoma: servidor de teste crescendo a cada run — conferir `table_open_cache` (2500 no teste, ver `ambiente-local/ferramentas/herd.md`) antes de culpar a suíte; menos `fila.processos` também alivia.
+- **Memória que não volta** (MariaDB): RSS muito acima do `Memory_used` depois da suíte encerrada é o alocador padrão; ligar o jemalloc nos dois servidores (`ambiente-local/ferramentas/lerd.md` ou `containers.md`).
 - **`FLUSH TABLES` trava com teste rodando**: não usar com a fila ocupada. Reiniciar o servidor de teste é seguro (banco descartável), mas só com a fila vazia (`~/.agents/bin/agent-pool status`); run em andamento morre junto.
 - **Processo morto deixa bancos paralelos em estado misto**: matar os processos órfãos do worktree e dropar os `_test_N`; o primeiro run depois costuma falhar em massa — rodar de novo.
 - Suíte longa passa de 10 min e cai para background: esperar a notificação, sem polling. **Nunca `| tail`** em run que pode estourar: redirecionar para arquivo.

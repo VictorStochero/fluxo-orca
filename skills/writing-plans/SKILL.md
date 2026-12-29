@@ -11,7 +11,7 @@ Write implementation plans for an engineer who has not seen this codebase or thi
 
 **Announce at start:** "I'm using the writing-plans skill to create the implementation plan."
 
-**Context:** Worktrees are created at execution time per the `delegacao` skill.
+**Context:** Worktrees are created at execution time per the `delegacao` skill. This details the plan your human partner already approved; a change of behavior or scope goes back to them.
 
 **Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
 - (User preferences for plan location override this default)
