@@ -124,12 +124,12 @@ pede='sem a linha "Auditoria'
 for l in 'x' 'Auditoria:' 'Auditoria: —' 'siga a auditoria: depois da tarefa 3' 'Auditoria anterior: depois da tarefa 3' 'Unicamente no fim'; do
     confere BLOQ "sem a linha: $l" "$ws --spec '$(aud "$l")'" '' "$pede"
 done
-for v in 'única' 'Única.' 'única —' 'única -' 'única:' 'única ()' 'UNICA' '**única**' '_única_' 'auditoria única' \
+for v in 'única' 'Única.' 'única —' 'única -' 'única:' 'única ()' 'UNICA' '**única**' '_única_' 'auditoria única' '"única"' '"auditoria única"' '(única)' \
     '<ponto>' '`<ponto>`' 'única — <motivo>' '<ponto> | única — <motivo>'; do
     confere BLOQ "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'" '' "$pede"
 done
 for v in 'depois da tarefa 3 (root); o resto no fim' 'única — mudança pequena' 'única: mudança pequena' 'única (mudança pequena)' \
-    'única, porque é pequena' 'UNICA - pequena' 'auditoria única — pequena' 'unicamente depois da tarefa 2' 'depois da migration de <base>'; do
+    'única, porque é pequena' 'UNICA - pequena' 'auditoria única — pequena' '"única" — pequena' 'unicamente depois da tarefa 2' 'depois da migration de <base>'; do
     confere LIVRE "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'"
 done
 for l in '**Auditoria:** depois da tarefa 1' '**Auditoria**: única — pequena' '- Auditoria: depois da tarefa 1' '> Auditoria: única — pequena' '## auditoria : depois da tarefa 1'; do

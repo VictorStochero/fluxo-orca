@@ -49,7 +49,7 @@ def _tem_plano(spec, cwd):
 def _tem_auditoria(spec):
     # Um ponto, ou "única" com o motivo; o modelo copiado sem preencher não conta.
     for v in re.findall(r"^[ \t>#*_-]*auditoria[*_]*[ \t]*:[*_` \t]*(.*)$", _norm(spec), re.M):
-        motivo = re.sub(r"^(?:auditoria[ \t]+)?unica(?![^\W_])", "", v)
+        motivo = re.sub(r"^[\W_]*(?:auditoria[\W_]+)?unica(?![^\W_])", "", v)
         if not re.search(r"<(?:ponto|motivo)>", v) and re.search(r"[^\W_]", motivo):
             return True
     return False
