@@ -133,11 +133,11 @@ for v in 'depois da tarefa 3 (root); o resto no fim' 'única — mudança pequen
     confere LIVRE "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'"
 done
 for v in 'nenhuma' 'nenhum' 'não' 'nao' 'sem' 'sem auditoria' 'não se aplica' 'não precisa' 'n/a' 'nenhuma.' '**nenhuma**' '"não"' 'NENHUMA' \
-    'nenhuma auditoria' 'não há' 'não é necessária' 'não precisa de auditoria' 'sem pontos de auditoria' 'nenhuma — <motivo>'; do
+    'nenhuma auditoria' 'não há' 'não é necessária' 'não precisa de auditoria' 'sem pontos de auditoria' 'nenhuma — <motivo>' 'nada' 'não é necessário' 'dispensada' 'desnecessária'; do
     confere BLOQ "negação sem motivo: $v" "$ws --spec '$(aud "Auditoria: $v")'" '' "$pede"
 done
 for v in 'nenhuma — só texto' 'não se aplica: só texto' 'sem auditoria (só texto)' 'n/a: só texto' 'não antes da tarefa 3' 'sem parar até a tarefa 2' \
-    'nenhuma até a tarefa 4; depois dela, parcial' 'sem risco' 'não há risco' 'ponto A' 'semana que vem'; do
+    'nenhuma até a tarefa 4; depois dela, parcial' 'sem risco' 'não há risco' 'ponto A' 'semana que vem' 'dispensada: só texto'; do
     confere LIVRE "com motivo ou ponto: $v" "$ws --spec '$(aud "Auditoria: $v")'"
 done
 for l in '**Auditoria:** depois da tarefa 1' '**Auditoria**: única — pequena' '- Auditoria: depois da tarefa 1' '> Auditoria: única — pequena' '## auditoria : depois da tarefa 1'; do

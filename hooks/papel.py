@@ -9,7 +9,8 @@ SECOES = ("Comportamento final", "Fora do escopo", "Casos")
 ENTREGA = (("Evidência", "evidencias?(?: por item)?", "caso -> o que foi testado ou conferido"),
            ("Tentei quebrar", "(?:o que )?tentei quebrar", "o que se tentou e o resultado"))
 # Na linha "Auditoria:", só com estas palavras não há ponto nem motivo.
-VAZIAS = set("unica auditoria ponto pontos de nenhuma nenhum nao sem se aplica precisa ha tem e necessaria n/a".split())
+VAZIAS = set(("unica auditoria ponto pontos de nenhuma nenhum nada nao sem se aplica precisa ha tem e "
+              "necessaria necessario desnecessaria desnecessario dispensada dispensado n/a").split())
 # Lexemas do shell, na ordem em que valem; # só abre comentário no começo de uma palavra.
 LEX = re.compile("|".join((
     r"(?P<cont>\\\r?\n)", r"(?P<sp>[ \t\r]+)", r"(?P<com>(?<![^ \t\r\n;&|()<>])(?<!\\[ \t])#[^\n]*)", r"(?P<op>[;&|()<>\n]+)",
