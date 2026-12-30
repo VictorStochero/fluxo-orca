@@ -19,6 +19,8 @@ for cmd in bash git dirname basename tr grep sed awk cp chmod mkdir cksum cut he
     printf '#!/bin/bash\nexec "%s" "$@"\n' "$caminho" > "$temporario/bin/$cmd"
     chmod +x "$temporario/bin/$cmd"
 done
+# O verificador de rm do Claude Code chama o próximo rm do PATH: no PATH fechado, acharia este atalho.
+printf '#!/bin/bash\nPATH=%q exec "%s" "$@"\n' "$PATH" "$(command -v rm)" > "$temporario/bin/rm"
 export CHAMADAS="$temporario/chamadas"
 for cmd in composer npm pnpm yarn bun php mariadb herd curl ddev; do
     printf '#!/bin/bash\nprintf "%%s %%s\\n" "%s" "$*" >> "$CHAMADAS"\n' "$cmd" > "$temporario/bin/$cmd"

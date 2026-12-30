@@ -4,7 +4,8 @@
 raiz=$(cd "$(dirname "$0")/.." && pwd)
 . "$raiz/skills/worktree-orca/wt-lib.sh"
 command -v php >/dev/null || { echo "sem php no PATH: pulado"; exit 0; }
-d=$(mktemp -d)
+# Dentro do repositório: o php em contêiner não enxerga o /tmp.
+d=$(mktemp -d "$raiz/tests/.phpunit-env.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 falhas=0
 ok() { echo "ok   $1"; }
@@ -32,7 +33,7 @@ else ruim "veio: $veio"; fi
 ( set -euo pipefail; while IFS= read -r l; do export "$l"; done < <(envs_do_phpunit "$d") ) \
     && ok "toda linha é exportável sob set -eu" || ruim "export derrubou"
 
-mkdir -p "$d/bin"; printf '#!/bin/bash\necho "$*" > %s/chamado\nexec php "$@"\n' "$d" > "$d/bin/php-do-container"; chmod +x "$d/bin/php-do-container"
+mkdir -p "$d/bin"; printf '#!/bin/bash\necho "$*" > "%s/chamado"\nexec php "$@"\n' "$d" > "$d/bin/php-do-container"; chmod +x "$d/bin/php-do-container"
 veio=$(envs_do_phpunit "$d" "$d/bin/php-do-container")
 [ "$veio" = "$esperado" ] && [ -s "$d/chamado" ] && ok "usa o php indicado (DDEV: ddev exec --raw php)" || ruim "php indicado: $veio"
 
