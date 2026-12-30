@@ -12,6 +12,9 @@ ok() { echo "ok   $1"; }
 ruim() { echo "FALHA $1"; falhas=$((falhas + 1)); }
 igual() { if [ "$2" = "$3" ]; then ok "$1"; else ruim "$1: esperado [$2], veio [$3]"; fi; }
 
+# Rodando num terminal do Orca, o teste não herda o ambiente dele; cada caso define o que precisa.
+unset ORCA_TERMINAL_HANDLE ORCA_CLI_COMMAND TERM_PROGRAM
+
 export HOME="$tmp/home"
 export CLAUDE_CONFIG_DIR="$HOME/.claude-custom"
 mkdir -p "$HOME/.claude" "$HOME/.claude-team" "$CLAUDE_CONFIG_DIR" "$HOME/.agents/agent-pool" "$HOME/.agents/bin" "$HOME/.codex" "$HOME/.gemini/config" "$HOME/repo/.claude"

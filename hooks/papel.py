@@ -8,6 +8,8 @@ PAPEIS = "escritor|revisor|auditor|verificador|segunda-opiniao|consulta|mecanico
 SECOES = ("Comportamento final", "Fora do escopo", "Casos")
 ENTREGA = (("Evidência", "evidencias?(?: por item)?", "caso -> o que foi testado ou conferido"),
            ("Tentei quebrar", "(?:o que )?tentei quebrar", "o que se tentou e o resultado"))
+# Na linha "Auditoria:", só com estas palavras não há ponto nem motivo.
+VAZIAS = set("unica auditoria ponto pontos de nenhuma nenhum nao sem se aplica precisa ha tem e necessaria n/a".split())
 # Lexemas do shell, na ordem em que valem; # só abre comentário no começo de uma palavra.
 LEX = re.compile("|".join((
     r"(?P<cont>\\\r?\n)", r"(?P<sp>[ \t\r]+)", r"(?P<com>(?<![^ \t\r\n;&|()<>])(?<!\\[ \t])#[^\n]*)", r"(?P<op>[;&|()<>\n]+)",
@@ -47,10 +49,10 @@ def _tem_plano(spec, cwd):
 
 
 def _tem_auditoria(spec):
-    # Um ponto, ou "única" com o motivo; o modelo copiado sem preencher não conta.
+    # Um ponto, ou "única" (ou a negação) com o motivo; o modelo copiado sem preencher não conta.
     for v in re.findall(r"^[ \t>#*_-]*auditoria[*_]*[ \t]*:[*_` \t]*(.*)$", _norm(spec), re.M):
-        motivo = re.sub(r"^[\W_]*(?:auditoria[\W_]+)?unica(?![^\W_])", "", v)
-        if not re.search(r"<(?:ponto|motivo)>", v) and re.search(r"[^\W_]", motivo):
+        palavras = re.findall(r"n/a(?![^\W_])|[^\W_]+", v)
+        if not re.search(r"<(?:ponto|motivo)>", v) and not VAZIAS.issuperset(palavras):
             return True
     return False
 

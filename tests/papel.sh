@@ -98,7 +98,7 @@ confere BLOQ 'seção só citada em frase' "$ws --spec 'Papel: escritor
 cubra o comportamento final, o que está fora do escopo e os casos'"
 confere BLOQ '--spec= inline' "$ws --spec='faça X'"
 confere BLOQ '--spec entre aspas duplas sem expansão' "$ws --spec \"faça X\""
-confere BLOQ 'crase entre aspas simples é texto' "$ws --spec 'rode `npm test`'"
+confere BLOQ 'crase entre aspas simples é texto' "$ws --spec 'rode \`npm test\`'" '' 'a linha "Papel'
 confere BLOQ '--spec-file relativo' "$ws --spec-file sem.md"
 confere BLOQ '--spec-file absoluto depois de cd' "cd /tmp && $ws --spec-file $tmp/sem.md"
 confere BLOQ '--spec-file com ~' "$ws --spec-file ~/sem.md"
@@ -131,6 +131,14 @@ done
 for v in 'depois da tarefa 3 (root); o resto no fim' 'única — mudança pequena' 'única: mudança pequena' 'única (mudança pequena)' \
     'única, porque é pequena' 'UNICA - pequena' 'auditoria única — pequena' '"única" — pequena' 'unicamente depois da tarefa 2' 'depois da migration de <base>'; do
     confere LIVRE "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'"
+done
+for v in 'nenhuma' 'nenhum' 'não' 'nao' 'sem' 'sem auditoria' 'não se aplica' 'não precisa' 'n/a' 'nenhuma.' '**nenhuma**' '"não"' 'NENHUMA' \
+    'nenhuma auditoria' 'não há' 'não é necessária' 'não precisa de auditoria' 'sem pontos de auditoria' 'nenhuma — <motivo>'; do
+    confere BLOQ "negação sem motivo: $v" "$ws --spec '$(aud "Auditoria: $v")'" '' "$pede"
+done
+for v in 'nenhuma — só texto' 'não se aplica: só texto' 'sem auditoria (só texto)' 'n/a: só texto' 'não antes da tarefa 3' 'sem parar até a tarefa 2' \
+    'nenhuma até a tarefa 4; depois dela, parcial' 'sem risco' 'não há risco' 'ponto A' 'semana que vem'; do
+    confere LIVRE "com motivo ou ponto: $v" "$ws --spec '$(aud "Auditoria: $v")'"
 done
 for l in '**Auditoria:** depois da tarefa 1' '**Auditoria**: única — pequena' '- Auditoria: depois da tarefa 1' '> Auditoria: única — pequena' '## auditoria : depois da tarefa 1'; do
     confere LIVRE "forma: $l" "$ws --spec '$(aud "$l")'"
