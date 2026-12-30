@@ -6,6 +6,8 @@ import hashlib, json, os, re, subprocess, time, unicodedata
 
 PAPEIS = "escritor|revisor|auditor|verificador|segunda-opiniao|consulta|mecanico"
 SECOES = ("Comportamento final", "Fora do escopo", "Casos")
+ENTREGA = (("Evidência", "evidencias?(?: por item)?", "caso -> o que foi testado ou conferido"),
+           ("Tentei quebrar", "(?:o que )?tentei quebrar", "o que se tentou e o resultado"))
 # Lexemas do shell, na ordem em que valem; # só abre comentário no começo de uma palavra.
 LEX = re.compile("|".join((
     r"(?P<cont>\\\r?\n)", r"(?P<sp>[ \t\r]+)", r"(?P<com>(?<![^ \t\r\n;&|()<>])(?<!\\[ \t])#[^\n]*)", r"(?P<op>[;&|()<>\n]+)",
@@ -41,6 +43,15 @@ def _tem_plano(spec, cwd):
                 p = re.sub(r"^/([a-zA-Z])/", r"\1:/", p)  # o Git Bash escreve c:/ como /c/
             if os.path.isfile(os.path.join(cwd, os.path.expanduser(p))):
                 return True
+    return False
+
+
+def _tem_auditoria(spec):
+    # Um ponto, ou "única" com o motivo; o modelo copiado sem preencher não conta.
+    for v in re.findall(r"^[ \t>#*_-]*auditoria[*_]*[ \t]*:[*_` \t]*(.*)$", _norm(spec), re.M):
+        motivo = re.sub(r"^(?:auditoria[ \t]+)?unica(?![^\W_])", "", v)
+        if not re.search(r"<(?:ponto|motivo)>", v) and re.search(r"[^\W_]", motivo):
+            return True
     return False
 
 
@@ -189,12 +200,14 @@ def falta_no_spec(args, cwd, bruto):
             faltas = [f'a seção "{s}"' for s in SECOES if not _tem(_norm(spec), s.lower())]
             if not _tem_plano(spec, cwd):
                 faltas.append('a linha "Plano aprovado: <arquivo>" com um arquivo que exista')
+            if not _tem_auditoria(spec):
+                faltas.append('a linha "Auditoria: <ponto>" ou "Auditoria: única — <motivo>"')
             falta = ", ".join(faltas)
         if not falta:
             return None
         msg = (f'Spec do worker-start sem {falta}. Todo spec leva a linha "Papel: {PAPEIS}" (um valor); '
                'com Papel escritor, leva também as seções "Comportamento final", "Fora do escopo" e "Casos" (título com ou sem #) '
-               'e a linha "Plano aprovado: <arquivo>".')
+               'e as linhas "Plano aprovado: <arquivo>" e "Auditoria: <ponto>" (ou "Auditoria: única — <motivo>").')
         if por_task:
             msg += " O Orca não edita o spec de uma task: recrie com task-create (ou use --spec-file) e despache a nova."
         return _barra(_despacho(args, cwd), msg)
@@ -214,13 +227,17 @@ def falta_na_entrega(args, cwd, bruto):
         # Sem corpo é certo só quando o comando não traz palavra --body nenhuma.
         if corpo is None and lido and not any(l is not None and p.startswith("--body") for p, l in lido[0]):
             corpo = ""
-        if corpo is None or _tem(_norm(corpo), "evidencias?(?: por item)?"):
+        if corpo is None:
+            return None
+        faltas = [(t, d) for t, nome, d in ENTREGA if not _tem(_norm(corpo), nome)]
+        if not faltas:
             return None
         spec = _orca("brief", "--dispatch", did)["preamble"].split("=== TASK ===", 1)[-1]
         if _papel(spec) != "escritor":
             return None
-        return _barra(did, 'worker_done de Papel escritor sem a seção "Evidência" no corpo. Falta: o título "Evidência" em linha própria '
-                           'e, abaixo, caso -> o que foi testado ou conferido. Passe o texto em --body ou num arquivo já gravado em '
-                           '--body-file <caminho absoluto>. Se não concluiu, use --outcome failed.')
+        secoes = " e ".join(f'"{t}"' for t, _ in faltas)
+        como = "; ".join(f'o título "{t}" em linha própria e, abaixo, {d}' for t, d in faltas)
+        return _barra(did, f'worker_done de Papel escritor sem {secoes} no corpo. Falta: {como}. Passe o texto em --body ou num arquivo '
+                           'já gravado em --body-file <caminho absoluto>. Se não concluiu, use --outcome failed.')
     except Exception:
         return None

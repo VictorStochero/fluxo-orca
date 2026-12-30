@@ -10,12 +10,15 @@ unset ORCA_TERMINAL_HANDLE ORCA_CLI_COMMAND
 
 sec=$'## Comportamento final\nx\n## Fora do escopo\ny\n## Casos\n- a → b\n'
 printf '# Plano\n' > "$tmp/plano.md"
-bom=$'Papel: escritor\n'"Plano aprovado: $tmp/plano.md"$'\n'"$sec"
+bom=$'Papel: escritor\n'"Plano aprovado: $tmp/plano.md"$'\nAuditoria: depois da tarefa 3; o resto no fim\n'"$sec"
 printf '%s' "$bom" > "$tmp/bom.md"
 printf 'faça X\n' > "$tmp/sem.md"
 printf 'Papel: revisor\nolhe o diff\n' > "$tmp/rev.md"
-printf 'Papel: escritor\r\nPlano aprovado: %s\r\nComportamento final:\r\nFora do escopo:\r\nCasos:\r\n' "$tmp/plano.md" > "$tmp/crlf.md"
-printf 'resumo\n\n## Evidência\n- caso → teste\n' > "$tmp/com.md"
+printf 'Papel: escritor\r\nPlano aprovado: %s\r\nAuditoria: única — pequena\r\nComportamento final:\r\nFora do escopo:\r\nCasos:\r\n' "$tmp/plano.md" > "$tmp/crlf.md"
+sed 's/^Auditoria: .*/Auditoria: única\r/' "$tmp/crlf.md" > "$tmp/crlf-unica.md"
+grep -v '^Auditoria:' "$tmp/bom.md" > "$tmp/sem-aud.md"
+printf 'resumo\n\n## Evidência\n- caso → teste\n\n## Tentei quebrar\n- x → nada\n' > "$tmp/com.md"
+printf 'resumo\n\n## Evidência\n- caso → teste\n' > "$tmp/so-ev.md"
 printf 'resumo sem a seção\n' > "$tmp/nada.md"
 printf 'faça Y\n' > "$tmp/outro.md"
 
@@ -29,7 +32,8 @@ import json, sys
 json.dumps = lambda o, _d=json.dumps: _d(o, ensure_ascii=False)
 specs = {"ctx_e": "Papel: escritor\nfaça", "ctx_f": "Papel: escritor\nfaça", "ctx_r": "Papel: revisor\nolhe", "ctx_s": "faça",
          "ctx_a": "Papel: escritor\nÍndice → Á “ok”", "task_mec": "Papel: mecânico",
-         "task_bom": "$(printf '%s' "$bom" | sed ':a;N;$!ba;s/\n/\\n/g')", "task_sem": "faça", "task_rev": "Papel: revisor"}
+         "task_bom": "$(printf '%s' "$bom" | sed ':a;N;$!ba;s/\n/\\n/g')", "task_sem": "faça", "task_rev": "Papel: revisor",
+         "task_aud": "$(sed ':a;N;$!ba;s/\n/\\n/g' "$tmp/sem-aud.md")"}
 a = sys.argv[1:]
 if a[:1] == ["status"]: sys.exit(0)
 if a[:2] == ["orchestration", "brief"]:
@@ -85,6 +89,7 @@ for p in revisor auditor verificador segunda-opiniao 'segunda opinião' consulta
 done
 confere LIVRE 'títulos sem #, caixa livre e negrito' "$ws --spec '**PAPEL:** Escritor
 **Plano aprovado:** $tmp/plano.md
+- **AUDITORIA:** depois da tarefa 2
 **Comportamento Final**
 FORA DO ESCOPO: nada
 1. Casos (matriz):'"
@@ -99,7 +104,7 @@ confere BLOQ '--spec-file absoluto depois de cd' "cd /tmp && $ws --spec-file $tm
 confere BLOQ '--spec-file com ~' "$ws --spec-file ~/sem.md"
 
 echo "== escritor exige o arquivo do plano aprovado"
-plano() { printf '%s\n%s' 'Papel: escritor' "$1"$'\n'"$sec"; }
+plano() { printf '%s\n%s' 'Papel: escritor' "$1"$'\nAuditoria: única — pequena\n'"$sec"; }
 confere BLOQ 'escritor sem a linha Plano aprovado' "$ws --spec '$(plano x)'" '' 'Plano aprovado'
 confere BLOQ 'Plano aprovado com arquivo inexistente' "$ws --spec '$(plano "Plano aprovado: $tmp/nao-existe.md")'" '' 'Plano aprovado'
 confere BLOQ 'Plano aprovado só citado em frase' "$ws --spec '$(plano "siga o plano aprovado: $tmp/plano.md")'" '' 'Plano aprovado'
@@ -112,6 +117,34 @@ fi
 rm -rf "$tmp/.cache/fluxo-orca-travas"
 for n in 1 2; do MANTEM=1 confere BLOQ "sem o plano: tentativa $n" "$ws --spec '$(plano x)'"; done
 MANTEM=1 confere LIVRE 'sem o plano: terceira passa' "$ws --spec '$(plano x)'"
+
+echo "== escritor exige o ponto de auditoria"
+aud() { printf '%s\n%s\n%s' 'Papel: escritor' "Plano aprovado: $tmp/plano.md" "$1"$'\n'"$sec"; }
+pede='sem a linha "Auditoria'
+for l in 'x' 'Auditoria:' 'Auditoria: —' 'siga a auditoria: depois da tarefa 3' 'Auditoria anterior: depois da tarefa 3' 'Unicamente no fim'; do
+    confere BLOQ "sem a linha: $l" "$ws --spec '$(aud "$l")'" '' "$pede"
+done
+for v in 'única' 'Única.' 'única —' 'única -' 'única:' 'única ()' 'UNICA' '**única**' '_única_' 'auditoria única' \
+    '<ponto>' '`<ponto>`' 'única — <motivo>' '<ponto> | única — <motivo>'; do
+    confere BLOQ "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'" '' "$pede"
+done
+for v in 'depois da tarefa 3 (root); o resto no fim' 'única — mudança pequena' 'única: mudança pequena' 'única (mudança pequena)' \
+    'única, porque é pequena' 'UNICA - pequena' 'auditoria única — pequena' 'unicamente depois da tarefa 2' 'depois da migration de <base>'; do
+    confere LIVRE "Auditoria: $v" "$ws --spec '$(aud "Auditoria: $v")'"
+done
+for l in '**Auditoria:** depois da tarefa 1' '**Auditoria**: única — pequena' '- Auditoria: depois da tarefa 1' '> Auditoria: única — pequena' '## auditoria : depois da tarefa 1'; do
+    confere LIVRE "forma: $l" "$ws --spec '$(aud "$l")'"
+done
+confere BLOQ 'forma: negrito e lista, única sem motivo' "$ws --spec '$(aud '- **Auditoria:** única')'" '' "$pede"
+confere LIVRE 'duas linhas, uma válida' "$ws --spec '$(aud $'Auditoria: única\nAuditoria: depois da tarefa 1')'"
+confere BLOQ '--spec-file sem a linha' "$ws --spec-file $tmp/sem-aud.md" '' "$pede"
+confere BLOQ '--spec-file em CRLF, única sem motivo' "$ws --spec-file $tmp/crlf-unica.md" '' "$pede"
+confere BLOQ '--task sem a linha' "$ws --task task_aud" '' "$pede"
+confere BLOQ 'mensagem mostra a forma do ponto' "$ws --spec-file $tmp/sem-aud.md" '' 'Auditoria: <ponto>'
+confere BLOQ 'mensagem mostra a forma da única' "$ws --spec-file $tmp/sem-aud.md" '' 'Auditoria: única — <motivo>'
+rm -rf "$tmp/.cache/fluxo-orca-travas"
+for n in 1 2; do MANTEM=1 confere BLOQ "sem o ponto: tentativa $n" "$ws --spec-file $tmp/sem-aud.md"; done
+MANTEM=1 confere LIVRE 'sem o ponto: terceira passa' "$ws --spec-file $tmp/sem-aud.md"
 
 echo "== o que não dá para ler com certeza passa"
 confere LIVRE '$(...) no meio' "$ws --spec \"Papel: escritor
@@ -179,16 +212,41 @@ protege() { # esperado descrição entrada-JSON
     printf '%s' "$3" | env HOME="$tmp" PATH="$caminho" bash "$raiz/hooks/protege-config.sh" >/dev/null 2>&1; [ $? = 2 ] && r=BLOQ
     if [ "$r" = "$1" ]; then ok "$1: protege-config: $2"; else ruim "esperado $1, veio $r: protege-config: $2"; fi
 }
+nao_cita() { # trecho que a mensagem do último confere não pode ter
+    if [[ $msg == *"$1"* ]]; then ruim "a mensagem cita $1: $msg"; else ok "a mensagem não cita $1"; fi
+}
 entrega BLOQ 'sem seção' "$feito --body 'feito, testado'"
 entrega BLOQ 'sem corpo' "$feito"
 entrega BLOQ 'evidência só na frase' "$feito --body 'a evidência está no commit'"
 entrega LIVRE 'seção com #' "$feito --body 'resumo
 ## Evidência
-- a → b'"
+- a → b
+## Tentei quebrar
+- x → nada'"
 entrega LIVRE 'sem acento, plural, sem #' "$feito --body 'resumo
 EVIDENCIAS:
-- a → b'"
-entrega LIVRE '"Evidência por item:"' "$feito --body 'resumo"$'\n'"Evidência por item:"$'\n'"- a'"
+- a → b
+TENTEI QUEBRAR:
+- x'"
+entrega LIVRE '"Evidência por item:"' "$feito --body 'resumo"$'\n'"Evidência por item:"$'\n'"- a"$'\n'"Tentei quebrar: nada'"
+ev=$'resumo\n## Evidência\n- a\n'
+for t in '## Tentei quebrar' '### O que tentei quebrar' 'O que tentei quebrar:' 'o que tentei quebrar' '**O que tentei quebrar:** vazio'; do
+    entrega LIVRE "segunda seção: $t" "$feito --body '$ev$t'"
+done
+confere BLOQ 'sem as duas: cita Evidência' "$feito --body x" "$W" '"Evidência"'
+confere BLOQ 'sem as duas: cita Tentei quebrar' "$feito --body x" "$W" '"Tentei quebrar"'
+entrega BLOQ 'só Evidência' "$feito --body '$ev'"
+confere BLOQ 'só Evidência: cita a que falta' "$feito --body '$ev'" "$W" '"Tentei quebrar"'
+nao_cita 'Evidência'
+entrega BLOQ 'só Tentei quebrar' "$feito --body '## Tentei quebrar"$'\n'"- x'"
+confere BLOQ 'só Tentei quebrar: cita a que falta' "$feito --body '## Tentei quebrar"$'\n'"- x'" "$W" '"Evidência"'
+nao_cita 'Tentei quebrar'
+entrega BLOQ '"tentei quebrar" só na frase' "$feito --body '${ev}eu tentei quebrar e nada'"
+entrega BLOQ 'frase que começa com "Tentei quebrar"' "$feito --body '${ev}Tentei quebrar com entrada vazia e passou'"
+entrega BLOQ '--body-file só com Evidência' "$feito --body-file $tmp/so-ev.md"
+rm -rf "$tmp/.cache/fluxo-orca-travas"
+for n in 1 2; do MANTEM=1 confere BLOQ "só Evidência: tentativa $n" "$feito --body '$ev'" "$W"; done
+MANTEM=1 confere LIVRE 'só Evidência: terceira passa' "$feito --body '$ev'" "$W"
 entrega LIVRE '--body-file com a seção' "$feito --body-file $tmp/com.md"
 entrega LIVRE '--body-file relativo' "$feito --body-file com.md"
 entrega BLOQ '--body-file sem a seção' "$feito --body-file $tmp/nada.md"
@@ -259,10 +317,14 @@ confere LIVRE 'task de mecânico' "$ws --task task_mec"
 confere BLOQ 'spec com acento sem Papel' "$ws --spec 'Índice → Á “ok”'" '' 'a linha "Papel'
 entrega BLOQ 'brief com Í, Á e →, corpo sem a seção' "${feito/ctx_e/ctx_a} --body x"
 entrega LIVRE 'brief com Í e corpo acentuado com a seção' "${feito/ctx_e/ctx_a} --body '## Evidência
-- Á → “ok”'"
+- Á → “ok”
+## Tentei quebrar
+- Í'"
 guarda BLOQ 'sem evidência e git push' "$feito --body x && git push" 'Comando remoto'
 guarda BLOQ 'com evidência e git push' "$feito --body '## Evidência
-- Á → “ok”' && git push" 'Comando remoto'
+- Á → “ok”
+## Tentei quebrar
+- x' && git push" 'Comando remoto'
 guarda BLOQ 'git push com bytes fora do cp1252' 'git push origin main # Á “ok”' 'Comando remoto'
 confere BLOQ 'git worktree add com bytes fora do cp1252' 'git worktree add ../Á'
 alvo="$tmp/.claude/settings.json"
