@@ -12,6 +12,11 @@ contem() { case "$3" in *"$2"*) ok "$1" ;; *) ruim "$1: faltou [$2] em [$3]" ;; 
 nao_contem() { case "$3" in *"$2"*) ruim "$1: sobrou [$2] em [$3]" ;; *) ok "$1" ;; esac; }
 py() { local p; for p in python3 python; do "$p" -c '' 2>/dev/null && { "$p" -I "$@"; return; }; done; return 1; }
 
+# Rodando num terminal do Orca, o teste não herda o ambiente dele; cada caso define o que precisa.
+unset ORCA_TERMINAL_HANDLE ORCA_CLI_COMMAND TERM_PROGRAM
+# O node do PATH pode ser um atalho que depende do HOME, trocado abaixo.
+no=$(node -p process.execPath 2>/dev/null) || no=$(command -v node)
+
 export HOME="$tmp/home"
 mkdir -p "$HOME/.cache"
 cp "$raiz/hooks/guarda-externos.sh" "$raiz/hooks/fim-worker.sh" "$HOME/.cache/"
@@ -165,7 +170,7 @@ for linha in ' git worktree add x' ' ssh host' ' sed -i s/a/b/ x'; do
 done
 
 # --- plugin do opencode: mesmo guarda, via tool.execute.before ---
-if command -v node >/dev/null 2>&1; then
+if [ -n "$no" ]; then
     cp "$raiz/extras/opencode-guarda.js" "$tmp/guarda.mjs"
     cat > "$tmp/roda.mjs" <<'E'
 // os.homedir() no Windows lê USERPROFILE, não HOME: sem isto o plugin usaria o ~/.cache real.
@@ -176,10 +181,10 @@ try { await h["tool.execute.before"]({ tool: "bash" }, { args: { command: proces
 catch (e) { console.log("bloqueou: " + e.message) }
 E
     url=$(py -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$tmp/guarda.mjs")
-    contem 'opencode: ssh bloqueado pelo plugin' 'bloqueou: Comando remoto' "$(node "$tmp/roda.mjs" "$url" 'ssh -V')"
-    igual 'opencode: comando comum passa' 'passou' "$(node "$tmp/roda.mjs" "$url" 'ls')"
+    contem 'opencode: ssh bloqueado pelo plugin' 'bloqueou: Comando remoto' "$("$no" "$tmp/roda.mjs" "$url" 'ssh -V')"
+    igual 'opencode: comando comum passa' 'passou' "$("$no" "$tmp/roda.mjs" "$url" 'ls')"
     mkdir -p "$tmp/sem-bash"
-    contem 'opencode: sem bash no PATH bloqueia (falha fechada)' 'bloqueou: fluxo-guarda indisponível' "$(PATH="$tmp/sem-bash" "$(command -v node)" "$tmp/roda.mjs" "$url" 'ls')"
+    contem 'opencode: sem bash no PATH bloqueia (falha fechada)' 'bloqueou: fluxo-guarda indisponível' "$(PATH="$tmp/sem-bash" "$no" "$tmp/roda.mjs" "$url" 'ls')"
 else
     echo 'pulado: plugin do opencode (sem node)'
 fi

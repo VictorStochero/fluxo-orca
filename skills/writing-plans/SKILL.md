@@ -86,6 +86,16 @@ break the program. Write the list here, once, with the spec in front of
 you. Then, for each line, add the test that pins it to the task that
 owns the code, in that task's own step style.]
 
+## Pontos de auditoria
+
+[Where the work stops for a partial audit, chosen by risk, one line each:
+after which task and why. Risk means code that runs as root, permissions,
+money, sensitive data, outside content, or a base the rest will copy. Size
+is a hint to consider a point, never a limit. No point: write "auditoria
+única" and the reason. Your human partner approves this section, and the
+writer's spec carries it as `Auditoria: <ponto>` or
+`Auditoria: única — <motivo>`.]
+
 ---
 ```
 
@@ -174,6 +184,8 @@ After writing the complete plan, look at the spec with fresh eyes and check the 
 
 **5. Proportion:** Compare the plan's length to the spec's. A plan several times longer than the spec it implements is a transcript of the program, not a plan. If code blocks are most of the document, replace bodies with signatures, test names and assertions, and check that each step is still unambiguous.
 
+**6. Audit points:** Does every task that touches one of those risks have a point in Pontos de auditoria, or does the section say "auditoria única" and why?
+
 If you find issues, fix them inline. No need to re-review — just fix and move on. If you find a spec requirement with no task, add the task.
 
 ## Execution Handoff
@@ -189,7 +201,7 @@ them to review the plan and choose an execution method before implementation.
 **"Plan complete and saved to `docs/superpowers/plans/<filename>.md`. Please review the plan. Which execution approach would you prefer?**
 
 - **Orca workers** - Each task goes to an `escritor` worker in its own worktree; the `revisor` checks before merge. Most thorough; costs a fresh context per task.
-- **Native** - The main session implements small, tightly coupled tasks itself, then the `revisor` checks the whole branch. Cheapest; no independent review until the end.
+- **Native** - The main session implements small, tightly coupled tasks itself, then the `revisor` checks the whole branch. Cheapest; no independent review until the end or the next audit point.
 
 **For this plan I recommend <one of the two>, because <one sentence from the plan: how much the tasks depend on each other's interfaces, how many there are, what a shipped mistake would cost>. Does the plan capture what you want, and which approach should we use?"**
 
